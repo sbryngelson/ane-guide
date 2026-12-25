@@ -146,7 +146,7 @@ The M5 generation uses a different slice route, which is present on the A15 gene
 ## Cross-generation parity
 
 For a fixed data order and initialization, the same seeded network trains deterministically on both generations.
-The two accuracy curves track to three decimals through all 300 steps and differ by a single borderline prediction at the end ([table](#tbl:c15-parity)).
+The two accuracy curves agree to within 0.002 through all 300 steps and differ by a single borderline prediction at the end ([table](#tbl:c15-parity)).
 
 | Step | M1 test accuracy | M5 test accuracy |
 | ---: | ---: | ---: |

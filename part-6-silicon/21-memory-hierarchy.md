@@ -41,7 +41,7 @@ When the largest operand exceeds the value of field `0x1b8`, the compiler tiles 
 The comparison uses the size of one tensor and not the sum of the operand sizes.
 Above the bound, the streamed tiles add DMA bytes that are absent below it.
 As a result, the arithmetic intensity of the layer, which is the ratio of multiply-accumulate work to bytes moved, decreases.
-The resulting design rule is to keep the largest per-layer operand at or under 2 MB so that the layer stays on-chip.
+The resulting design rule is to keep the largest per-layer operand under 2 MB so that the layer stays on-chip.
 The operand is kept within this size by tiling the batch or the spatial extent or by shrinking the channel count.
 
 For the M5, this threshold is softer because its compiler tiles over the batch and the output dimensions together.

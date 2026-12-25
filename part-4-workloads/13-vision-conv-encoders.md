@@ -49,7 +49,7 @@ Thus, the four cores are independent parallel slices and the scheduling granule 
 
 The parallelism is measured directly by running a single heavy convolution at each output-channel count in a back-to-back dispatch loop.
 The per-dispatch overhead of this loop holds the dispatch rate constant.
-The sustained multiply rate increases in exact integer multiples with the number of active cores.
+The sustained multiply rate increases in near-integer multiples with the number of active cores.
 [Table](#tbl:c13-core-scaling) shows this rate for one through four active cores.
 
 | Output channels | Cores active ($c \bmod 4$) | Engine power, net | GMAC/s | Ratio to one core |
@@ -179,7 +179,7 @@ The datapath runs best for a small set of model-construction choices.
 - Fold normalization and activation into the convolution.
   Per-output-channel scale and bias and a fused nonlinearity run on the convolution output at no additional cost.
   A batch-normalization or a clamped activation after a convolution then adds no separate dispatch.
-- Serve encoders below the batch threshold of the previous section.
+- Serve encoders below the batch threshold of the encoder section.
   Keep preprocessing on the engine only for the A14 and later, where the texture engine is present.
 
 The geometry of the native convolution backend operation is stored in a fixed set of attributes ([listing](#lst:c13-conv-backend)).

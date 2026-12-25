@@ -200,8 +200,8 @@ The throughput scales nearly linearly, in integer multiples of the single-core r
 
 Table: Measured throughput as the active-core count increases from one to four. {#tbl:c20-core-scaling}
 
-We drive a single 1-by-1 convolution at each output-channel count below the core count, in a dispatch loop that per-dispatch overhead pins at a fixed rate.
-The sustained throughput increases in exact integer multiples of the single-core rate.
+We drive a single 1-by-1 convolution at each output-channel count up to the core count, in a dispatch loop that per-dispatch overhead pins at a fixed rate.
+The sustained throughput increases in near-integer multiples of the single-core rate.
 Each added core performs the multiply-accumulates of one more output channel in the same wall time.
 The power rail confirms the count independently.
 The engine draws a step of about 10 milliwatts per added core over an always-on floor of about 800 milliwatts.

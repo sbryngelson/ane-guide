@@ -176,7 +176,7 @@ A live read of the compiler shows how the intra-engine model scores one layer.
 In `ZinEnginePerf::ComputeRunTime`, the cycles of a layer are the dependency stalls plus the larger of the core compute time and the direct-memory-access and L2 transfer time.
 The layer total is the execute cycles plus the overhead cycles.
 The tiling choice, which is searched once and cached, is the argument that minimizes the split cost against the unsplit cost.
-`CalculateExeCycles` reads a precomputed double at layer offset `+0x1e0` and saturates at the 16-bit task-descriptor field width of 65535.
+`CalculateExeCycles` reads a precomputed double at layer offset `+0x1e0` and saturates at 65535, the maximum of the 16-bit task-descriptor field.
 
 The two models answer different questions at different layers.
 The intra-engine model sizes and tiles work that is already assigned to the engine, whereas the placement model orders the three backends.
@@ -257,7 +257,7 @@ Table: Coarse roofline, anchored estimate, and measured M1 latency for four conv
 
 The coarse roofline does not order these four convolutions since it ties the three one-by-one convolutions.
 It also classifies the memory-bound deep-narrow C2048 at 8 as compute-bound and thus predicts that this convolution is faster than measured.
-The anchored analytic estimate reproduces the silicon result that the deep-narrow C2048 at 8 runs about twice as slowly as the compute-bound 3x3 C256 at 28, even though it has about a twentieth the multiply-accumulate count.
+The anchored analytic estimate reproduces the silicon result that the deep-narrow C2048 at 8 runs about twice as slowly as the compute-bound 3x3 C256 at 28, even though it has about 0.58 times the multiply-accumulate count.
 This is because the former is bandwidth-bound at arithmetic intensity 60 and the latter is compute-bound at 466.
 
 ## Fidelity the estimate actually has

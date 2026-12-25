@@ -68,7 +68,7 @@ A rank-revealing or adaptive-tolerance factorization emits only the values above
 Thus, a static program cannot emit this runtime-sized result and can only emit all $n$ values plus a mask.
 This limit holds whether the arithmetic is fp16 or fp64.
 Separately, fp16 limits the conditioning range to the ceiling of roughly $10^4$ given above.
-The Jacobi spectral decompositions hold to a condition number of about $10^1$ to $10^2$ because the squared system $A^\mathrm{T} A$ doubles the conditioning.
+The Jacobi spectral decompositions hold to a condition number of about $10^1$ to $10^2$ because the squared system $A^\mathrm{T} A$ squares the condition number.
 The graph size limits $n$ for the explicit factorizations, which materialize the matrix in-graph and are thus bound by compile size at the $n = 20$ to $32$ given above.
 In contrast, the iterative solvers fold the matrix as a constant weight and run unchanged to $n = 512$.
 

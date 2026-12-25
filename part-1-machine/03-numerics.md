@@ -43,7 +43,7 @@ The accumulator width is a fixed hardware property.
 Representable sums are thus returned near exact.
 A reduction of sixteen thousand ones is bit exact, whereas a naive fp16 running sum would stall near two thousand.
 The spacing of fp16 at a partial of magnitude $p$ is $\mathrm{ulp}(p) = 2^{\lfloor \log_2 p \rfloor - 10}$, so the spacing exceeds $1$ once $p > 2048$.
-An added unit increment is then below half a step and is rounded away.
+An added unit increment is then at most half a step and is rounded away.
 
 The sum of one value of 4096 followed by 1024 ones shows that the accumulator is wider than fp16 and is supplied by fp16-rounded inputs.
 The exact sum is
@@ -128,7 +128,7 @@ The set of formats that stream varies across three chip generations ([table](#tb
 | sparse | stream | stream | stream |
 | blockwise | fold | fold | stream |
 
-Table: Compressed-weight formats that stream natively or fold to dense fp16, by generation. The M1 entries are measured. The A14 and M5 rows are from the per-format gate. {#tbl:c3-weight-stream}
+Table: Compressed-weight formats that stream natively or fold to dense fp16, by generation. The M1 entries are measured. The A14 and M5 columns are from the per-format gate. {#tbl:c3-weight-stream}
 
 For the M1, the int4 palette form streams natively at a measured bandwidth of about 2.37 times that of the dense weight.
 A sparse weight with at least half of its values zero streams as a one-bit keep-mask with the packed fp16 nonzeros.

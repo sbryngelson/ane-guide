@@ -224,7 +224,7 @@ Appendix A contains the full table.
 
 Table: The per-generation kernel and tensor shape limits, decoded from the compiler's hardware-abstraction-layer tables, M1 measured. {#tbl:c4-shape-limits}
 
-Two per-operation envelopes are hard limits that a caller encounters early.
+Three per-operation envelopes are hard limits that a caller encounters early.
 The matrix-multiply operation requires the depth axis to be 1 on both operands.
 The fully-connected operation rejects an input of rank 5 or more.
 The software gather path on the M1 is valid only inside a small envelope in which the data batch and depth are 1, the index channel is 3, the index width and depth are 1, and the gather-axis count is 3.
