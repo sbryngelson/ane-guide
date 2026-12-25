@@ -425,6 +425,7 @@ def write_intro():
         "## Architecture, Programming, and Performance\n\n"
         "Spencer H. Bryngelson\n\n"
         "*Walker Department of Mechanical Engineering, "
+        "Oden Institute for Computational Engineering and Sciences, "
         "The University of Texas at Austin, Austin, TX 78712, USA*\n\n"
         "ORCID 0000-0003-1750-7265\n\n"
         f"Current edition: {current_edition_version()} ({current_edition_date()}). "
