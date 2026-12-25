@@ -1,40 +1,47 @@
 # 14. LLM case study
 
-> Autoregressive decode is bandwidth-bound and dispatch-bound, the two regimes the engine loses, so it belongs on the GPU at every batch size.
-> At a batch of 16 the GPU runs decode about 2.7 times faster and about 4.6 times more energy efficient than the engine.
-> Int8 weights halve the weight traffic but leave the hybrid decoder at about 0.99 times the fp16 rate.
-> The step is dispatch-bound, not weight-bandwidth-bound.
-> Send the prefill, encoder, and vision front end to the engine, and send the autoregressive decode to the GPU.
+> Autoregressive decode is bandwidth-bound and dispatch-bound.
+> The engine loses both regimes, so decode belongs on the GPU at every batch size.
+> For a batch of 16, the GPU runs decode about 2.7 times faster than the engine and is about 4.6 times more energy efficient.
+> Int8 weights halve the weight traffic, but the hybrid decoder still runs at about 0.99 times the fp16 rate.
+> This is because the step is dispatch-bound and not weight-bandwidth-bound.
+> The prefill, encoder, and vision front end should be sent to the engine and the autoregressive decode to the GPU.
 
-Autoregressive decode is the one major workload class where the engine is not the fastest.
-The single-token decode step runs against the roofline of chapter 9, batching is the only serving control that moves throughput, and the engine's niche is on the other side of the model from the decoder.
+Autoregressive decode is the one major workload class for which the engine is not the fastest.
+This chapter compares the single-token decode step with the roofline of chapter 9 and shows that batching is the only serving control that changes throughput.
+The engine's niche is on the other side of the model from the decoder.
 
 ## Why decode is not a compute problem
 
 A decoder step generates one token.
-It reads every weight in the model once, multiplies each against a single activation row, and produces one new row.
-The arithmetic per byte of weight read is thus near one multiply-add per weight, which puts the step far below the 141 FLOP-per-byte ridge point of chapter 9.
-Decode is bandwidth-bound: the step spends its time streaming weights from DRAM.
+The step reads every weight in the model once and multiplies each by a single activation row to produce one new row.
+The arithmetic per byte of weight read is near one multiply-add per weight, which places the step far below the 141 FLOP-per-byte ridge point of chapter 9.
+Decode is bandwidth-bound in that the step time is spent streaming weights from DRAM.
 
-A second cost adds on top of the bandwidth cost.
-A single decoder layer is a chain of projections, a normalization, an attention block, and a feed-forward pair, and on the direct path each of them is a separate dispatch.
-A token through a transformer layer stack issues on the order of forty to fifty small dispatches, every one paying the per-eval floor of about 0.23 ms measured on the M1 in chapter 11.
-Decode is thus dispatch-bound as well as bandwidth-bound, and both regimes are exactly the ones the engine loses, per the verdict table of chapter 11.
+The dispatch count is a second cost in addition to the bandwidth cost.
+A single decoder layer is a chain of projections, a normalization, an attention block, and a feed-forward pair.
+Each of these is a separate dispatch on the direct path.
+A token through a transformer layer stack issues on the order of forty to fifty small dispatches, each with the per-eval floor of about 0.23 ms that chapter 11 measures on the M1.
+Decode is thus dispatch-bound as well as bandwidth-bound.
+The verdict table of chapter 11 lists both as regimes that the engine loses.
 
-The wide accumulator does not help the decoder either.
-A transformer down-projection loses precision in fp16 from the per-product rounding of its inputs under cancellation, the hazard named in chapter 3, not from the accumulator.
-The decoder thus has an accuracy penalty on the engine on top of the speed penalty.
+The wide accumulator does not help the decoder.
+In fp16, a transformer down-projection loses precision through the per-product rounding of its inputs under cancellation, the hazard named in chapter 3, and not through the accumulator.
+The decoder has this accuracy penalty on the engine in addition to the speed penalty.
 
 ## Hybrid decoder placement
 
-A decoder runs as a hybrid: the bandwidth-heavy, well-conditioned projections execute on the engine in fp16, and two precision-critical sites stay in wider precision off the engine.
-One is the residual stream.
-Over twenty-two layers an fp16 residual add drops the small per-layer update, because adding a tiny delta to a large running sum loses the low bits.
-The following normalization rescales but cannot recover them, so the stream must accumulate in wider precision off the engine.
-The other is the down-projection, the cancellation-heavy step of chapter 3, whose near-cancelled output over a contraction of 5632 takes about 3 percent error in fp16 on the engine, enough to flip the greedy argmax.
+A decoder runs as a hybrid, in which the bandwidth-heavy, well-conditioned projections execute on the engine in fp16 and two precision-critical sites are kept in wider precision off the engine.
+The first site is the residual stream.
+Over twenty-two layers, the small per-layer update is lost in an fp16 residual add because adding a tiny delta to a large running sum loses the low bits.
+The normalization that follows rescales the stream but cannot recover these bits.
+As a result, the stream must be accumulated in wider precision off the engine.
+The second site is the down-projection, the cancellation-heavy step of chapter 3.
+For a contraction of 5632, its near-cancelled output has about 3 percent error in fp16 on the engine, which suffices to flip the greedy argmax.
 
-Per-operation placement follows [table](#tbl:c14-placement).
-The query, key, gate, up, and output-embedding projections fit the engine in fp16; the value projection, output projection, and down-projection take a wider-precision path off the engine.
+The placement of each operation is listed in [table](#tbl:c14-placement).
+The query, key, gate, up, and output-embedding projections are placed on the engine in fp16.
+The value projection, output projection, and down-projection are computed in wider precision off the engine.
 
 | Projection | End-to-end fp16 | Placement |
 | --- | --- | --- |
@@ -45,24 +52,25 @@ The query, key, gate, up, and output-embedding projections fit the engine in fp1
 | Output projection | Fails | Wider precision, off-engine |
 | Down-projection | Fails | Wider precision, off-engine |
 
-Table: Per-projection placement for a hybrid decoder: the engine holds the fp16 projections, while three are held off-engine in wider precision. {#tbl:c14-placement}
+Table: Per-projection placement for a hybrid decoder. The fp16 projections are on the engine and three projections are kept off-engine in wider precision. {#tbl:c14-placement}
 
-Placement follows position, not per-operation error.
-The gate and up projections survive on the engine despite per-operation error comparable to the value and output projections.
+Placement is determined by position and not by per-operation error.
+The gate and up projections survive on the engine even though their per-operation error is comparable to that of the value and output projections.
 An operation survives on the engine when its result passes through a wider-precision step downstream.
-The gate and up projections send the feed-forward delta through the off-engine down-projection, which insulates them.
-The value and output projections send to the attention output and the residual directly, so their error compounds through the key-value cache across the layer stack.
+The gate and up projections are insulated because their feed-forward delta is sent through the off-engine down-projection.
+The value and output projections send their results directly to the attention output and the residual, where their error compounds through the key-value cache across the layer stack.
 
 ## Single stream against many streams
 
 A single decode stream is serial by construction.
-Token $t+1$ cannot start until token $t$ is produced, because it consumes that token, so there is nothing to overlap within one stream.
-The host issues a dispatch, waits for the result, and issues the next, and the engine is idle between the dispatch floor and the next submission.
+Token $t+1$ consumes token $t$ and cannot start until that token is produced, so no work can be overlapped within one stream.
+The host issues a dispatch and waits for the result before issuing the next, which leaves the engine idle between the dispatch floor and the next submission.
 
 Concurrent independent streams behave differently.
-Executing one stream releases the host thread, so several streams interleave their host-side work against each other's engine-side work and lift the aggregate token rate even though each individual stream stays serial.
-This lifts aggregate throughput for many requests; it does not cut the latency of any one of them.
-The three modes separate cleanly on what each improves ([table](#tbl:c14-serving-modes)).
+Executing one stream releases the host thread, so several streams interleave their host-side work with each other's engine-side work.
+The aggregate token rate increases even though each individual stream remains serial.
+Concurrency increases the aggregate throughput for many requests but does not decrease the latency of any one of them.
+The three serving modes differ in what each improves ([table](#tbl:c14-serving-modes)).
 
 | Serving mode | What it improves | Throughput against the GPU |
 | --- | --- | --- |
@@ -70,44 +78,51 @@ The three modes separate cleanly on what each improves ([table](#tbl:c14-serving
 | Multi-stream concurrent decode | Aggregate tokens per second | Higher aggregate than single stream, still below the GPU |
 | GPU batched decode | Aggregate tokens per second | Fastest and most energy efficient at batch |
 
-Table: Decode serving modes, what each improves, and how its throughput compares against the GPU. {#tbl:c14-serving-modes}
+Table: Decode serving modes, what each improves, and its throughput compared with the GPU. {#tbl:c14-serving-modes}
 
 The multi-stream gain is real but bounded.
-A fair batched comparison at a batch of 16 puts the GPU about 2.7 times faster and about 4.6 times more energy efficient than the engine on decode, because the engine path stays host-dominated while the GPU scales with batch.
+For a fair batched comparison at a batch of 16, the GPU is about 2.7 times faster and about 4.6 times more energy efficient than the engine on decode.
+This is because the engine remains host-dominated while the GPU scales with batch.
 
 ## What int8 weights do and do not buy
 
-Native int8 weights stream at half the bytes of fp16 and cut the weight-read traffic of the bandwidth-bound step.
-That is a reduction in the primary cost of decode, and it is reachable on the direct path.
+Native int8 weights are streamed at half the bytes of fp16, which decreases the weight-read traffic of the bandwidth-bound step.
+This reduction applies to the primary cost of decode and is available on the direct path.
 
-It does not make the engine faster on decode.
-The int8 projections come back numerically correct, but the hybrid decoder runs at about 0.99 times the fp16 version, because once the model is small or the dispatch count is high the step is dispatch-bound and host-bound.
-Halving the weight traffic of a step whose wall time is set by forty-plus dispatch floors and host marshalling does not move the wall time.
-An int8 gain needs a fused, engine-dominated decoder where the weight stream is the bottleneck, which the per-layer dispatch structure of a general decoder does not provide.
-Batching, not quantization, is the control that moves serving throughput.
+However, int8 weights do not make the engine faster on decode.
+The int8 projections return numerically correct results, but the hybrid decoder runs at about 0.99 times the rate of the fp16 version.
+This is because the step is dispatch-bound and host-bound once the model is small or the dispatch count is high.
+The wall time of such a step is set by forty-plus dispatch floors and host marshalling, so halving the weight traffic does not change it.
+An int8 gain requires a fused, engine-dominated decoder in which the weight stream is the bottleneck.
+The per-layer dispatch structure of a general decoder does not provide one.
+The control that changes serving throughput is batching and not quantization.
 
 ## Two serving controls and two hard caps
 
 Two controls make the hybrid practical for serving.
-Speculative decoding drafts several tokens with an inexpensive proposer and verifies all of them in one batched forward.
-Because the weights are read once per forward regardless of the number of drafted tokens, the verification adds almost no cost.
-On a TinyLlama decoder this lifts the rate from 35 tokens per second to as high as 128 on repetitive text and 42 to 56 on factual prose, with output identical to plain greedy decoding.
-Batched prefill processes the prompt in chunks of several tokens at once instead of token by token, and because the engine matrix multiplies are flat in batch width, prefill latency collapses by about 2.3 to 5.9 times, bit-equal to serial prefill.
+In speculative decoding, several tokens are drafted with an inexpensive proposer and all of them are verified in one batched forward.
+The weights are read once per forward regardless of the number of drafted tokens, so the verification adds almost no cost.
+For a TinyLlama decoder, speculative decoding increases the rate from 35 tokens per second to as high as 128 on repetitive text and 42 to 56 on factual prose.
+The output is identical to that of plain greedy decoding.
+In batched prefill, the prompt is processed in chunks of several tokens instead of token by token.
+The engine matrix multiplies are flat in batch width, so the prefill latency decreases by a factor of about 2.3 to 5.9 while the result remains bit-equal to serial prefill.
 
-A multi-shape decoder also reaches two hard caps enforced by the device daemon.
-The in-flight cap is 127 outstanding requests per program, set by a dispatch semaphore of 127 inside the in-memory model.
-The loaded-program cap is near 128 programs per process: the next load fails with `GetANEFModel: must re-compile` and forces a recompile.
-For multi-shape serving, where each sequence length or batch width is a distinct compiled program, the loaded-program cap bounds how many resident shapes a process can hold at once.
+A multi-shape decoder is also subject to two hard caps that the device daemon enforces.
+The in-flight cap is 127 outstanding requests per program and is set by a dispatch semaphore of 127 inside the in-memory model.
+The loaded-program cap is near 128 programs per process, beyond which the next load fails with `GetANEFModel: must re-compile` and forces a recompile.
+Each sequence length or batch width is a distinct compiled program in multi-shape serving, so the loaded-program cap bounds the number of resident shapes that a process can hold at once.
 
 ## Cache that stays resident
 
-The one part of the decoder that fits the engine's execution model is the key-value cache.
+The key-value cache is the one part of the decoder that fits the engine's execution model.
 The cache stores the keys and values of every prior token and grows by one row per step.
-Re-streaming the whole cache through the host each token would add a copy proportional to the sequence length on top of the weight stream.
+If the whole cache were streamed through the host again for each token, a copy proportional to the sequence length would be added to the weight stream.
 
-Instead, the cache stays resident on the engine across steps, as chapter 2 describes for resident state.
-A program declares the cache as both an input and an output, and after compilation the runtime aliases the output buffer onto the input buffer, so the updated cache produced by one step is the cache consumed by the next without leaving the device.
-A masked update writes the new key and value into the cache at the current position, with the position supplied as a small one-hot vector each step, as [listing](#lst:c14-cache-schematic) sketches.
+Instead, the cache is kept resident on the engine across steps, as chapter 2 describes for resident state.
+A program declares the cache as both an input and an output.
+After compilation, the runtime aliases the output buffer onto the input buffer.
+The updated cache that one step produces is then the cache that the next step consumes without leaving the device.
+A masked update writes the new key and value into the cache at the current position, which the host supplies each step as a small one-hot vector ([listing](#lst:c14-cache-schematic)).
 
 ```python
 # Schematic of one resident-cache decode step.
@@ -123,30 +138,36 @@ alias_output_to_input("cache_out" -> "cache_in")   # output buffer IS input buff
 cache_out = cache_in * (1 - slot_onehot) + new_kv * slot_onehot
 ```
 
-Listing: One resident-cache decode step, where aliasing the cache output buffer onto its input buffer keeps the key-value cache on the engine across steps. {#lst:c14-cache-schematic}
+Listing: One resident-cache decode step. The cache output buffer is aliased onto its input buffer, so the key-value cache remains on the engine across steps. {#lst:c14-cache-schematic}
 
-With the cache resident the host sends only the new token and the position one-hot each step, a few bytes.
-This removes the per-token cache copy and is the form in which a decoder is most efficiently expressed on the engine.
-A resident cache removes one copy from a step whose wall time is still set by weight bandwidth and dispatch count, so it makes engine decode more efficient without making it as fast as the GPU.
+For a resident cache, the host sends only the few bytes of the new token and the position one-hot each step.
+This form removes the per-token cache copy and is the one in which a decoder is most efficiently expressed on the engine.
+However, the wall time of the step is still set by weight bandwidth and dispatch count after this one copy is removed.
+A resident cache thus makes engine decode more efficient but not as fast as the GPU.
 
 ## Two residency mechanisms
 
-The engine has a native persistent-state type and a pair of read-state and write-state operations, the obvious mechanism for a resident cache.
-On the unentitled runtime path that type parses but does not reach the engine.
-The front end recognizes the state operations, but the backend rejects them during the conversion to the engine program, because the read-state has no state object to bind to: the runtime registers the cache operand as a plain input rather than as a persistent state, so the binding step fails before code generation.
-The native route thus stays closed pending a compiler option that moves the state operations off the engine subgraph.
+The obvious mechanism for a resident cache is the engine's native persistent-state type with its pair of read-state and write-state operations.
+This type parses on the unentitled runtime path but does not reach the engine.
+The front end recognizes the state operations, but the backend rejects them during the conversion to the engine program because the read-state has no state object to bind to.
+The runtime registers the cache operand as a plain input instead of a persistent state, so the binding step fails before code generation.
+The native route thus remains closed pending a compiler option that moves the state operations off the engine subgraph.
 
 The buffer-aliasing route is open and verified.
-It compiles a program whose cache is both an input and an output, then aliases the output buffer onto the input buffer after compilation, so the tensor persists on the engine across dispatches with no host re-supply.
-The aliasing primitive is the same one that keeps optimizer state resident for on-engine training in chapter 15.
-Two measurements confirm it on the M1.
-A resident accumulator that adds one each step, aliased output onto input with no re-supply, returns 1, 2, 3, 4 over four dispatches, accumulating in place.
-A resident cache of six slots, written by a masked positional update of $(t+1) \times 10$ at slot $t$, returns 10, 20, 30, 40, 50, 0 over five steps, each token written to its slot with the cache never leaving the device.
-The coordination behind residency is a hardware event signal-and-wait primitive that sequences the producer and consumer of the cache buffer, which the compiler emits on its own.
+The output buffer of a program whose cache is both an input and an output is aliased onto the input buffer after compilation.
+The tensor then persists on the engine across dispatches with no host re-supply.
+The same aliasing primitive keeps optimizer state resident for on-engine training in chapter 15.
+Two measurements on the M1 confirm the route.
+The first is a resident accumulator that adds one each step, with its output aliased onto its input and no re-supply.
+The accumulator returns 1, 2, 3, 4 over four dispatches and so accumulates in place.
+The second is a resident cache of six slots that is written by a masked positional update of $(t+1) \times 10$ at slot $t$.
+The cache returns 10, 20, 30, 40, 50, 0 over five steps, with each token written to its slot and the cache never leaving the device.
+Residency is coordinated by a hardware event signal-and-wait primitive, emitted by the compiler on its own, that sequences the producer and consumer of the cache buffer.
 
 ## A resident-cache decode step
 
-Compile the decoder once with the cache as a paired input and output, alias the two buffers, and thereafter send only the new token and its slot ([listing](#lst:c14-cache-step)).
+The decoder is compiled once with the cache as a paired input and output, after which the two buffers are aliased.
+Thereafter, only the new token and its slot are sent ([listing](#lst:c14-cache-step)).
 
 ```c
 /* Allocate one cache buffer object and bind it to BOTH the cache_in and cache_out ports, */
@@ -166,11 +187,11 @@ for (int t = 0; t < max_tokens; t++) {      /* one encode + execute per token */
 }
 ```
 
-Listing: The runtime calls for a resident-cache decode step, binding one cache buffer to both ports so the cache updates in place each token. {#lst:c14-cache-step}
+Listing: The runtime calls for a resident-cache decode step. One cache buffer is bound to both ports, so the cache is updated in place each token. {#lst:c14-cache-step}
 
 ## Reference: decode placement and the serving caps
 
-The chapter's figures are in [table](#tbl:c14-reference).
+The values quoted in this chapter are collected in [table](#tbl:c14-reference).
 
 | Quantity | Value |
 | --- | ---: |
@@ -186,11 +207,12 @@ The chapter's figures are in [table](#tbl:c14-reference).
 | In-flight cap per program | 127 outstanding requests |
 | Loaded-program cap per process | near 128 (`GetANEFModel: must re-compile`) |
 
-Table: The decode placement figures and the two device-daemon serving caps. {#tbl:c14-reference}
+Table: The decode placement values and the two serving caps of the device daemon. {#tbl:c14-reference}
 
 ## Verdict: encoders, not decoders
 
 The engine's niche is the other side of the same model.
-Encoders and embedding models process a whole sequence in one forward pass of compute-bound matrix multiplies and normalizations, the engine's strong regime.
-Chapter 11 measures a single-sentence encoder about 4.4 times faster than the GPU at low batch, with the crossover to the GPU only near a batch of 23.
-Vision and convolution hold the same verdict more strongly.
+Encoders and embedding models process a whole sequence in one forward pass of compute-bound matrix multiplies and normalizations.
+Compute-bound work of this kind is the engine's strong regime.
+For a single-sentence encoder at low batch, chapter 11 measures the engine about 4.4 times faster than the GPU, with the crossover to the GPU only near a batch of 23.
+The same verdict holds more strongly for vision and convolution.

@@ -1,38 +1,44 @@
 # 7. Weights and compression
 
-> The engine reconstructs four compressed weight forms at the multiplier input.
-> On the unentitled direct route a form either streams its compressed bytes for a bandwidth gain or folds to dense fp16 for none.
-> The target chip decides which.
-> The M1 streams only int4 lookup-table, at 2.37 times fp16, and structured sparsity at 1.55 to 1.64 times; it folds int8 and blockwise affine.
-> The M5 streams all four at 1.6 to 1.8 times.
-> Choose the form by what streams on the target.
-> On the M1, fall back to int8 only where its halved stored size pays, since the int8 fold expands to fp16 in DRAM and yields no bandwidth there.
+> Four compressed weight forms are reconstructed at the multiplier input of the engine.
+> For the direct route, which needs no entitlement, a form either streams its compressed bytes and gains bandwidth or folds to dense fp16 and gains none.
+> The target chip sets which of the two applies.
+> For the M1, the int4 lookup-table form streams at 2.37 times fp16 and structured sparsity streams at 1.55 to 1.64 times, whereas int8 and blockwise affine fold.
+> For the M5, all four forms stream at 1.6 to 1.8 times fp16.
+> The form is chosen by what streams on the target.
+> Since the int8 fold on the M1 expands to fp16 in DRAM and yields no bandwidth gain there, int8 is used on the M1 only where its halved stored size is of use.
 
-A compiled network stores its weights as a separate stream that the engine reads from DRAM on every dispatch.
-The weight stream is the primary cost of any layer whose arithmetic intensity is low, which covers most decode-shaped and projection-heavy work.
-Compressing the weights moves fewer bytes across that stream; it does more than shrink a stored file.
+The weights of a compiled network are stored as a separate stream that the engine reads from DRAM on every dispatch.
+The weight stream is the primary cost of any layer with low arithmetic intensity, as in most decode-shaped and projection-heavy work.
+Compressed weights do more than shrink a stored file, since fewer bytes are moved in that stream.
 
 ## Compression is a bandwidth feature on the direct route
 
-Compressed weights reach the engine through the direct runtime described in chapter 5.
-They are not gated behind an entitlement, and the operations that reconstruct them are accepted by the compiler without special privilege.
-The reconstruction happens at the multiplier input, consistent with the fp16 datapath of chapter 3: a compressed weight is turned back into fp16 before it reaches the multiply array, and the multiply that follows is the same fp16 multiply as for an uncompressed weight.
+Compressed weights are passed to the engine through the direct runtime described in chapter 5 and are not gated behind an entitlement.
+The compiler accepts the operations that reconstruct them without special privilege.
+The reconstruction is done at the multiplier input, consistent with the fp16 datapath of chapter 3.
+A compressed weight is converted back to fp16 before the multiply array, and the multiply that follows is the same fp16 multiply as for an uncompressed weight.
 
-The word compression covers two distinct outcomes.
-A form that streams reaches the engine in its compressed bytes and is decompressed on chip, so fewer bytes cross DRAM and the layer runs faster when it was bandwidth bound.
-A form that folds is reconstructed to a dense fp16 constant before the dispatch, so the bytes that cross DRAM are full-width fp16 and the layer gets no bandwidth gain.
-The target chip sets which outcome applies to a form, not the frontend.
+Compression has two distinct outcomes.
+A form that *streams* is sent to the engine as its compressed bytes and decompressed on chip.
+As a result, fewer bytes are moved from DRAM and a layer that was bandwidth bound runs faster.
+A form that *folds* is reconstructed to a dense fp16 constant before the dispatch.
+In this case, the bytes moved from DRAM are full-width fp16 and the layer has no bandwidth gain.
+The outcome for a form is set by the target chip and not by the frontend.
 
 ## Compression forms
 
-The engine reconstructs four weight-compression forms, the same linear quantization, palettization, and pruning the conversion tools document as a model-size feature [AppleCoreMLTools].
-Per-tensor and per-channel int8 keep the weight as a single byte per element with an fp16 scale, one scale for the whole tensor or one per output channel, reconstructed as the scale times the byte.
+The four weight-compression forms that the engine reconstructs are the linear quantization, palettization, and pruning that the conversion tools document as a model-size feature [AppleCoreMLTools].
+The per-tensor and per-channel int8 forms store one byte per element and an fp16 scale, with one scale for the whole tensor or one per output channel.
+The weight is reconstructed as the scale times the byte.
 The reconstruction is the affine dequantization
 
 $$w = s\,(q - z)$$
 
-with stored quantized byte $q$, fp16 scale $s$, and zero point $z$, the encode being $q = \mathrm{round}(x / s) + z$.
-The zero point folds to zero on the M1 generation, so the int8 form there is symmetric and the relation reduces to $w = s\,q$ with $z = 0$ ([listing](#lst:c7-int8-dequant)).
+where $q$ is the stored quantized byte, $s$ is the fp16 scale, and $z$ is the zero point.
+The encode is $q = \mathrm{round}(x / s) + z$.
+For the M1 generation, the zero point folds to zero and the int8 form is symmetric.
+The relation thus reduces to $w = s\,q$ with $z = 0$ ([listing](#lst:c7-int8-dequant)).
 
 ```python
 # affine int8 dequant, evaluated at the multiplier input
@@ -41,10 +47,10 @@ w_fp16 = scale * q                       # M1: zero_point folds to 0, symmetric 
 # q is int8 in [-127, 127]; scale is fp16, scalar or one per output channel.
 ```
 
-Listing: The affine int8 dequantization evaluated at the multiplier input, with the symmetric form the M1 reduces to. {#lst:c7-int8-dequant}
+Listing: The affine int8 dequantization evaluated at the multiplier input and the symmetric form to which it reduces on the M1. {#lst:c7-int8-dequant}
 
-Each compressed form is declared to the compiler as a single `constexpr_*` reconstruction op that folds into the weight descriptor, one per form ([listing](#lst:c7-constexpr-ops)).
-The op count per form is fixed, and a violation is a hard validation error.
+Each compressed form is declared to the compiler as one `constexpr_*` reconstruction op that is folded into the weight descriptor ([listing](#lst:c7-constexpr-ops)).
+A violation of the fixed op count per form is a hard validation error.
 
 ```python
 # the constexpr reconstruction op per form (one MIL op each, folded into the conv/linear weight)
@@ -54,24 +60,26 @@ constexpr_sparse_to_dense(mask, nonzeros)           # sparsity:     scatter into
 constexpr_blockwise_shift_scale(q, scale)           # blockwise:    one scale per contiguous block
 ```
 
-Listing: The single reconstruction op that declares each compressed weight form to the compiler. {#lst:c7-constexpr-ops}
+Listing: The one reconstruction op that declares each compressed weight form to the compiler. {#lst:c7-constexpr-ops}
 
-The int4 lookup-table form uses a four-bit index per element into a sixteen-entry fp16 codebook, and reconstruction is a table lookup with no arithmetic since the codebook is already fp16.
-Structurally it is a palette rather than an arithmetic dequantization, which is why it behaves differently from int8 on the streaming question.
+The int4 lookup-table form stores a four-bit index per element into a sixteen-entry fp16 codebook.
+Reconstruction is a table lookup with no arithmetic because the codebook is already fp16.
+Its streaming behavior differs from that of int8 because the form is a palette instead of an arithmetic dequantization.
 
-A worked example shows the packing and the decode.
-The four weights `[1.0, 0.0, 0.0, 1.0]` index a sixteen-entry fp16 codebook whose first two slots contain `0.0` (entry 0, `0x0000`) and `1.0` (entry 1, `0x3c00`).
-The index stream `[1, 0, 0, 1]` packs two four-bit indices per byte, low nibble first, so the four weights occupy the two bytes `0x01` and `0x10`.
-Decoding reads each nibble as a table index, recovering `[1.0, 0.0, 0.0, 1.0]`.
+The packing and the decode are shown by an example with the four weights `[1.0, 0.0, 0.0, 1.0]`.
+These weights index a sixteen-entry fp16 codebook whose first two slots contain `0.0` (entry 0, `0x0000`) and `1.0` (entry 1, `0x3c00`).
+The index stream `[1, 0, 0, 1]` is packed as two four-bit indices per byte with the low nibble first, so the four weights occupy the two bytes `0x01` and `0x10`.
+The decode reads each nibble as a table index and recovers `[1.0, 0.0, 0.0, 1.0]`.
 
-Structured sparsity has a one-bit mask marking the nonzero positions plus the packed fp16 values of those nonzeros.
-The mask costs one bit per element and the values cost two bytes per surviving element, so a weight that is half zeros or more stores well below its dense size.
-Reconstruction scatters the values back into the masked positions exactly apart from the fp16 rounding of the kept values.
-Blockwise affine gives a separate scale to each contiguous block of elements, finer than a per-channel scale and so lower in quantization error.
+The structured sparsity form stores a one-bit mask of the nonzero positions and the packed fp16 values of those nonzeros.
+The mask takes one bit per element and the values take two bytes per surviving element, so a weight that is half zeros or more is stored in well below its dense size.
+Reconstruction scatters the values back into the masked positions and is exact apart from the fp16 rounding of the kept values.
+The blockwise affine form has a separate scale for each contiguous block of elements.
+This scale is finer than a per-channel scale and has a lower quantization error.
 
 ## What streams on each family
 
-[Table](#tbl:c7-streams) gives the per-form outcome on each chip generation.
+[Table](#tbl:c7-streams) shows the outcome for each form on each chip generation.
 
 | Form | M1/H13 | A14/M2 | A15/M3 and later | M5/H17s | Speedup |
 | --- | --- | --- | --- | --- | --- |
@@ -80,26 +88,32 @@ Blockwise affine gives a separate scale to each contiguous block of elements, fi
 | structured sparsity | stream | stream | stream | stream | M1 1.55-1.64x at 0.43x dense bytes; M5 1.6-1.8x |
 | blockwise affine | fold | fold | stream | stream | M5 1.6-1.8x; M1 and M2 fold, no stream gain |
 
-Table: Whether each compressed weight form streams or folds to dense per chip generation, with the measured speedup. {#tbl:c7-streams}
+Table: Streaming or folding to dense of each compressed weight form by chip generation, with the measured speedup. {#tbl:c7-streams}
 
-On the M1, of the H13 generation, only the int4 lookup-table form streams natively.
-A bandwidth-bound stack of one-by-one convolutions runs 2.37 times faster with int4 weights than with fp16, measured on the M1, because the four-bit indices move at a quarter of the fp16 byte count.
-Structured sparsity also streams natively on the M1: a convolution stack that is about sixty-three percent zeros runs 1.55 to 1.64 times faster than the same weights stored dense, at 0.43 times the dense weight bytes.
+For the M1 of the H13 generation, only the int4 lookup-table form streams natively.
+As measured on the M1, a bandwidth-bound stack of one-by-one convolutions runs 2.37 times faster with int4 weights than with fp16.
+This is because the four-bit indices are moved at a quarter of the fp16 byte count.
+Structured sparsity also streams natively on the M1.
+A convolution stack that is about sixty-three percent zeros runs 1.55 to 1.64 times faster than the same weights stored dense and has 0.43 times the dense weight bytes.
 The output is bit-faithful to the dense reference apart from fp16 rounding.
 
-The int8 and blockwise forms fold on the M1.
-The accuracy cost is the per-output int8 quantization: the int8 weight tracks the fp16 result at a cosine near 1.0, with a relative error near one percent against an fp32 reference; fp16 against the same reference is near two parts in ten thousand.
+The int8 and blockwise forms fold on the M1, where the accuracy cost is the per-output int8 quantization.
+The int8 weight has a cosine near 1.0 with the fp16 result and a relative error near one percent to an fp32 reference.
+For fp16, the relative error to the same reference is near two parts in ten thousand.
 
-From the A14 generation the int8 and sparse forms also stream, alongside int4, measured on the M2 of the H14 generation at 0.64 and 0.54 times fp16 on a bandwidth-bound matmul.
-On the A14 and M2 the int8 weight is dispatched as int8 and reconstructed from half the bytes.
-The measured latency runs from 0.85 times fp16 at a two-thousand-wide weight down to 0.52 times fp16 at an eight-thousand-wide weight, deeper as the weight grows and the stream dominates.
-Blockwise affine does not stream on the A14: it still folds there, measured at 0.985 times fp16, a near-zero bandwidth gain, and it first streams from the A15 generation.
-On the M5, of the H17s generation, all four forms stream, at a measured 1.6 to 1.8 times fp16 on bandwidth-bound layers.
+From the A14 generation, the int8 and sparse forms also stream alongside int4.
+For a bandwidth-bound matmul on the M2 of the H14 generation, these two forms are measured at 0.64 and 0.54 times fp16, respectively.
+For the A14 and M2, the int8 weight is dispatched as int8 and reconstructed from half the bytes.
+The measured latency decreases from 0.85 times fp16 for a two-thousand-wide weight to 0.52 times fp16 for an eight-thousand-wide weight.
+The saving increases as the weight grows and the stream dominates.
+Blockwise affine does not stream on the A14, where it still folds, and first streams from the A15 generation.
+Its measured 0.985 times fp16 on the A14 is a near-zero bandwidth gain.
+For the M5 of the H17s generation, all four forms stream at a measured 1.6 to 1.8 times fp16 on bandwidth-bound layers.
 
-The streaming-versus-folding split is a hardware-abstraction-layer decision.
-Every weight-bearing operation is legal on every chip, so the boundary is in a set of feature bytes the compiler reads from the per-chip table.
-In that table one master byte enables weight streaming at all and a cluster of per-format bytes admits each compressed form by generation.
-[Table](#tbl:c7-hal-bytes) gives those feature bytes and the generation each switches on.
+The split between streaming and folding is decided in the hardware-abstraction layer.
+Since every weight-bearing operation is legal on every chip, the boundary is in a set of feature bytes that the compiler reads from the per-chip table.
+In that table, one master byte enables weight streaming and a cluster of per-format bytes admits each compressed form by generation.
+[Table](#tbl:c7-hal-bytes) lists those feature bytes and the generation at which each switches on.
 
 | Hardware-abstraction-layer byte | Role | M1/H13 | A14/M2 | A15/M3 | A16, A17, M5 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -110,15 +124,21 @@ In that table one master byte enables weight streaming at all and a cluster of p
 
 Table: The hardware-abstraction-layer feature bytes that gate compressed-weight streaming, by chip generation. {#tbl:c7-hal-bytes}
 
-The master byte is set from the A13 generation, which is why the M1 streams anything at all, and the palette gate is set on the M1, which is why the int4 lookup-table form streams there.
-The per-format gates for the affine int8 and blockwise forms are clear on the M1 and switch on at the A14 and A15 generations, which is why those two forms fold on the M1 and stream on the newer parts.
-Structured sparsity streams on the M1 by a separate route: it is held as a mask-and-values weight operand under the master byte rather than as a palettized kernel coefficient, so it streams under the master gate independent of the per-format cluster.
-The int8 floor at A14 is confirmed on the M2 silicon, and the blockwise floor at A15 is read from that gate pattern and not yet confirmed on the intermediate silicon.
+The master byte is set from the A13 generation, which allows the M1 to stream weights.
+The int4 lookup-table form streams on the M1 because the palette gate is also set there.
+The per-format gates for the affine int8 and blockwise forms are clear on the M1 and switch on at the A14 and A15 generations.
+As a result, those two forms fold on the M1 and stream on the newer chips.
+Structured sparsity streams on the M1 by a separate mechanism, since it is stored as a mask-and-values weight operand under the master byte instead of as a palettized kernel coefficient.
+Here, it streams under the master gate independently of the per-format cluster.
+The int8 floor at A14 is confirmed on the M2 silicon, whereas the blockwise floor at A15 is read from that gate pattern and is not yet confirmed on the intermediate silicon.
 
-On the M1 the int8 fold is a stored-size saving only.
-The weight is half the size on disk, but it is expanded to a dense fp16 constant in DRAM before the data-movement step, so a weight-streaming-bound matmul moves full-width fp16 bytes and runs at the fp16 latency, with no bandwidth gain.
-The int8 weight first streams as int8 on the A14 and M2 generation, where it is dispatched as int8 and dequantized at the multiplier input rather than materialized to a dense fp16 constant in DRAM.
-A matmul-path measurement on the A14 and M2 makes this concrete: at a weight matrix wide enough to leave the dispatch floor, the int8 and fp16 weight streams reach the same effective bandwidth against their stored bytes, while the int8 form moves half the bytes ([table](#tbl:c7-int8-matmul)).
+For the M1, the int8 fold saves stored size only.
+The weight is half the size on disk but is expanded to a dense fp16 constant in DRAM before the data-movement step.
+A weight-streaming-bound matmul thus moves full-width fp16 bytes and runs at the fp16 latency with no bandwidth gain.
+The int8 weight first streams as int8 on the A14 and M2 generation.
+There, it is dispatched as int8 and dequantized at the multiplier input instead of being materialized to a dense fp16 constant in DRAM.
+A matmul-path measurement on the A14 and M2 shows this behavior ([table](#tbl:c7-int8-matmul)).
+For a weight matrix wide enough to leave the dispatch floor, the int8 and fp16 weight streams have the same effective bandwidth relative to their stored bytes, while the int8 form moves half the bytes.
 
 | Weight width $K=N$ | fp16 latency | int8 latency | int8 / fp16 |
 | --- | ---: | ---: | ---: |
@@ -126,37 +146,44 @@ A matmul-path measurement on the A14 and M2 makes this concrete: at a weight mat
 | 4096 | 0.740 ms | 0.447 ms | 0.60 |
 | 8192 | 2.610 ms | 1.351 ms | 0.52 |
 
-Table: The int8 matmul-path weight stream against fp16 on the A14 and M2, the latency ratio approaching one half as the weight grows. {#tbl:c7-int8-matmul}
+Table: Latency of the int8 matmul-path weight stream and of fp16 on the A14 and M2, where the latency ratio approaches one half as the weight grows. {#tbl:c7-int8-matmul}
 
 ## Choosing a form
 
-What streams on the target drives the choice of compression form, chip by chip.
-On the M1, prefer structured sparsity for a weight that is half zeros or more, since it streams and is lossless apart from fp16 rounding, and prefer the int4 lookup table otherwise, since it is the densest form that streams there.
-Reserve int8 on the M1 for the case where sixteen levels are too coarse, taking it for its halved stored size.
-On the M5 and the newer generations, where every form streams, choose by accuracy per byte rather than by what streams.
+The compression form is chosen for each chip by what streams on it.
+For the M1, structured sparsity is preferred for a weight that is half zeros or more, since it streams and is lossless apart from fp16 rounding.
+The int4 lookup table is preferred otherwise, since it is the densest form that streams there.
+The int8 form is reserved on the M1 for the case where sixteen levels are too coarse and is used there for its halved stored size.
+For the M5 and the newer generations, every form streams and the form is chosen by accuracy per byte.
 
-The wide accumulator of chapter 3 is what makes streamed low-precision weights safe on the layers that tolerate them.
-A streamed weight is reconstructed to fp16 and then enters the same fp16 multiply and wide reduction as a dense weight, so the quantization of the weight itself is the only precision lost.
-On convolution, matrix multiply, and normalization, whose partial sums stay in range, the reduction holds and the compressed weight keeps the layer's accuracy.
-A cancellation-heavy step has no fp16-safe form, compressed or not, for the reason given in chapter 3.
+Streamed low-precision weights are safe on the layers that tolerate them because of the wide accumulator of chapter 3.
+A streamed weight is reconstructed to fp16 and passed to the same fp16 multiply and wide reduction as a dense weight.
+The only precision lost is the quantization of the weight.
+For convolution, matrix multiply, and normalization, whose partial sums stay in range, the reduction holds and the compressed weight keeps the accuracy of the layer.
+A cancellation-heavy step has no fp16-safe form, whether compressed or not, for the reason given in chapter 3.
 
 ## Patching weights in a compiled program
 
-A host can patch a compiled program's weights in place without recompiling.
+The weights of a compiled program can be patched in place by a host without recompiling.
 Each weight tensor occupies a decoded region of the program image with a known tiling.
-A convolution weight is in a `0xC0`-stride layout and a matrix-multiply weight in a `0x40`-stride layout, and editing the weight values leaves the program descriptor unchanged.
-A host can thus swap new weights into an already-compiled program, which makes a weight-only update inexpensive.
+A convolution weight has a `0xC0`-stride layout and a matrix-multiply weight has a `0x40`-stride layout.
+An edit to the weight values leaves the program descriptor unchanged.
+As a result, a host can swap new weights into an already-compiled program, which makes a weight-only update inexpensive.
 
-The driver has a per-patch-mutable-buffer accounting path that confirms the route, `ANEScheduler::pendingRequestsPerPatchMutableBuffer`.
-The descriptor names the operations and binds the buffers, and a weight-value edit touches neither, so the same compiled program runs with the new coefficients.
+The driver has per-patch-mutable-buffer accounting in `ANEScheduler::pendingRequestsPerPatchMutableBuffer` that confirms the route.
+A weight-value edit changes neither the operations that the descriptor names nor the buffers that it binds.
+The same compiled program thus runs with the new coefficients.
 
 ## Automating the choice
 
-The estimate classifies a layer as compute bound or bandwidth bound so the procedure chooses a form only where the layer is bandwidth bound and a stream would help.
-The procedure keeps the smallest form that streams natively on the target and clears an accuracy tolerance against an fp32 reference.
-Which forms stream depends on the target: the M1 streams int4 and sparse while int8 and blockwise fold, and the A14 and later stream int8 as well.
-Sparsity applies only when at least half the weight is zero, and the candidates are tried smallest-bytes-first, int4 before sparse before int8.
-Here `accuracy_error` round-trips the weight through the candidate form and compares the layer output against the fp32 reference.
+The estimate classifies a layer as compute bound or bandwidth bound.
+The procedure chooses a form only for a bandwidth-bound layer, for which a stream would help.
+It keeps the smallest form that streams natively on the target and is within an accuracy tolerance of an fp32 reference.
+The forms that stream depend on the target.
+For the M1, int4 and sparse stream while int8 and blockwise fold, whereas int8 also streams for the A14 and later.
+Sparsity applies only when at least half the weight is zero.
+The candidates are tried in order of increasing bytes, with int4 before sparse before int8.
+Here, `accuracy_error` round-trips the weight through the candidate form and compares the layer output with the fp32 reference.
 
 ```python
 tolerance = 0.01    # max relative error of the layer vs an fp32 reference
@@ -180,11 +207,11 @@ form = choose_weight_form(layer, W, chip=H13)     # M1 -> int4 (streams, 2.37x)
 program = compile(graph_with(W, form), chip=H13)
 ```
 
-On the M1 the procedure chooses a folding form, int8 or blockwise, only where the halved stored size or a finer scale pays on the matmul path, not for a stream gain.
+For the M1, the procedure chooses a folding form, int8 or blockwise, only where the halved stored size or a finer scale is of use on the matmul path and not for a stream gain.
 
 ## Reference: per-form streaming and measured cost
 
-The figures behind this chapter's streaming claims are collected in [table](#tbl:c7-reference).
+The values that support the streaming claims of this chapter are collected in [table](#tbl:c7-reference).
 
 | Constant | Generation | Value |
 | --- | --- | ---: |
@@ -206,9 +233,9 @@ The figures behind this chapter's streaming claims are collected in [table](#tbl
 
 Table: The per-form streaming behavior and measured cost, by chip generation. {#tbl:c7-reference}
 
-The compressed weight element types are a subset of the engine element-type catalog the kernel descriptor records.
-The forms that bear on weight encoding are the integer lanes, fp16 dense and codebook entries, and packed palette indices.
-[Table](#tbl:c7-element-types) gives those entries of the catalog.
+The element types of compressed weights are a subset of the engine element-type catalog that the kernel descriptor records.
+The types used in weight encoding are the integer lanes, the fp16 dense and codebook entries, and the packed palette indices.
+[Table](#tbl:c7-element-types) lists those entries of the catalog.
 
 | Element type | Width | Role in weight encoding |
 | --- | ---: | --- |
@@ -219,6 +246,7 @@ The forms that bear on weight encoding are the integer lanes, fp16 dense and cod
 | int4 | 4 bits | 4-bit signed, palette-only on the M1 |
 | e4m3 | 1 byte | fp8, gated off on the M1 |
 
-Table: The weight-relevant entries of the engine element-type catalog, with the width each has. {#tbl:c7-element-types}
+Table: The entries of the engine element-type catalog used in weight encoding, with the width of each. {#tbl:c7-element-types}
 
-There is no int4 arithmetic lane in the datapath, so the four-bit value is always a palette index into the sixteen-entry fp16 codebook, which is why the element-type table marks int4 palette-only on the M1.
+Since the datapath has no int4 arithmetic lane, the four-bit value is always a palette index into the sixteen-entry fp16 codebook.
+The element-type table marks int4 palette-only on the M1 for this reason.

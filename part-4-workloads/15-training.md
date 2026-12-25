@@ -1,53 +1,57 @@
 # 15. Training on the engine
 
 > The engine has no backward operation.
-> A full forward, backward, and optimizer loop still runs as ordinary inference-style graph operations, with the optimizer state resident across steps.
+> A full loop of forward pass, backward pass, and optimizer update still runs as ordinary inference-style graph operations, with the optimizer state resident across steps.
 > The registered gradient set matches the closed form to a cosine of $1.0000$.
 > Transformers, normalization-based convolutional networks, and gated linear networks all train end to end.
-> A small convolutional network trains to a final test accuracy of $0.9080$ on the M1 and $0.9070$ on the M5, at a loss scale of 1024.
-> That is a difference of one test sample in one thousand.
-> The conv weight-gradient saturates above 4094 on the width axis on the M1 and M2, so a preflight check guards that one numeric edge.
+> For a loss scale of 1024, a small convolutional network trains to a final test accuracy of $0.9080$ on the M1 and $0.9070$ on the M5.
+> The two accuracies differ by one test sample in one thousand.
+> For the M1 and M2, the conv weight-gradient saturates above 4094 on the width axis.
+> A preflight check guards this one numeric edge.
 
-There is no backward operation, no gradient layer, and no adjoint primitive in the compiler's operation catalog.
-A network still trains end to end anyway, optimizer step included, because every stage of the loop is expressible in the operations the engine already runs.
-This chapter states how that expression works and which gradients are numerically trustworthy, then isolates the one path that diverges in fp16.
-The result is a capability, not a speed claim.
+The operation catalog of the compiler contains no backward operation, gradient layer, or adjoint primitive.
+A network still trains end to end, including the optimizer step, because every stage of the training loop is expressed in operations that the engine already runs.
+This chapter describes how the loop is expressed and which gradients are numerically trustworthy before isolating the one gradient that diverges in fp16.
+The chapter establishes a capability and makes no claim of speed.
 
 ## A backward pass built from forward operations
 
-A search of the compiler binary for an engine-native gradient layer returns nothing.
-Every gradient operation held in the shared compiler belongs to the graphics-processor dialect, is costed by the graphics-processor cost model, and executes there.
-The convolution data-gradient and weight-gradient, the max-pool and average-pool gradients, normalization, recurrent, top-k, pad, strided-slice, and resize gradients are all graphics-processor operations.
-At the operation level the engine is inference-only.
+A search of the compiler binary finds no engine-native gradient layer.
+Every gradient operation in the shared compiler belongs to the graphics-processor dialect and is costed by the graphics-processor cost model for execution on the graphics processor.
+These operations include the convolution data-gradient and weight-gradient, the max-pool and average-pool gradients, and the normalization, recurrent, top-k, pad, strided-slice, and resize gradients.
+Thus, the engine is inference-only at the operation level.
 
-The engine-native convolution family is the forward convolution and a single-channel cross-correlation.
-The forward convolution has a transpose mode, so the data-gradient, which is a transposed convolution, has a native operation.
-The weight-gradient has no native operation, because the only cross-correlation is single-channel and cannot serve the multi-channel correlation a weight-gradient requires.
-The weight-gradient thus lowers through a patch-extraction expansion into a matrix multiply, which is why a trainable convolution has its weight as a graph input and why its backward cost grows with the minibatch.
+The engine-native convolution family consists of the forward convolution and a single-channel cross-correlation.
+The data-gradient is a transposed convolution and has a native operation, because the forward convolution has a transpose mode.
+The weight-gradient has no native operation because the only cross-correlation is single-channel, whereas a weight-gradient requires a multi-channel correlation.
+The weight-gradient is instead lowered through a patch-extraction expansion into a matrix multiply.
+As a result, the weight of a trainable convolution is a graph input and its backward cost grows with the minibatch.
 
-The public on-device update path meets the same boundary [AppleCoreML].
-When the system framework fine-tunes a model on device, the forward pass may run on the engine, but the backward pass runs on the graphics processor or the host through those gradient operations.
+The public on-device update is subject to the same limit [AppleCoreML].
+For on-device fine-tuning by the system framework, the forward pass may run on the engine, whereas the backward pass runs on the graphics processor or the host through those gradient operations.
 
-Training the whole loop on the engine thus means not calling any backward operation.
+Training the whole loop on the engine thus requires that no backward operation is called.
 The forward pass is a graph of engine operations.
-The backward pass is a second graph, built by the host from the same forward operations and their analytic gradients, that computes cotangents through the network.
+The backward pass is a second graph that the host builds from the same forward operations and their analytic gradients to compute cotangents through the network.
 The optimizer update is a third graph that combines the gradients with the parameter and optimizer state.
-All three are inference-style graphs of operations the compiler already accepts, so all three compile and dispatch on the direct route from chapter 6.
+Because all three are inference-style graphs of operations that the compiler already accepts, they compile and dispatch on the direct route from chapter 6.
 
-A trainable weight is a graph input, not an embedded constant.
-The forward graph reads the weight from a bound buffer, so the update graph can write a new value into that buffer between steps without recompiling.
-This is what lets the optimizer step run on the engine: the weight is an operand, and an operand can be both read by the forward pass and written by the update.
+A trainable weight is a graph input instead of an embedded constant.
+The forward graph reads the weight from a bound buffer, into which the update graph can write a new value between steps without recompiling.
+The optimizer step runs on the engine because the weight is an operand, which the forward pass can read and the update can write.
 
 ## Gradient vocabulary and its correctness
 
 A gradient is built by composing each forward operation with its vector-Jacobian product.
-The registered set was checked against closed-form derivatives by forming a linear loss $L = \sum_i (\mathrm{op}(x)_i \cdot w_i)$, whose exact gradient is $w \cdot \mathrm{op}'(x)$, and comparing the engine-computed gradient to that reference.
+To check the registered set, we form a linear loss $L = \sum_i (\mathrm{op}(x)_i \cdot w_i)$, whose exact gradient is $w \cdot \mathrm{op}'(x)$, and compare the engine-computed gradient with this closed-form derivative.
 
-The core set matches to a cosine of $1.0000$ against the closed form, at the fp16 error level.
-That set covers the activations `relu`, `sigmoid`, `tanh`, and `gelu`, the elementwise `mul`, `add`, `sub`, `square`, the linear `matmul` and batched `matmul`, `softmax`, `conv`, `avg_pool`, `max_pool`, the reductions `reduce_sum` and `reduce_mean`, and the shape operations `transpose`, `reshape`, `flatten`, `slice`, and `concat`.
-The four normalization layers `layer_norm`, `rms_norm`, `group_norm`, and `l2_norm`, the `silu` activation, and a set of unary math operations including `exp`, `sqrt`, `rsqrt`, `log`, `erf`, and `cos` were added later and verified against a finite-difference reference at the same cosine.
-The normalization gradients re-inject the per-channel scale as a supplied value-input, since the engine has no constant-tensor operation to hold it.
-The registered operations group by kind ([table](#tbl:c15-gradients)).
+At the fp16 error level, the core set matches the closed form to a cosine of $1.0000$.
+The core set contains the activations `relu`, `sigmoid`, `tanh`, and `gelu`, the elementwise `mul`, `add`, `sub`, and `square`, and the linear `matmul`, batched `matmul`, `softmax`, `conv`, `avg_pool`, and `max_pool`.
+It also contains the reductions `reduce_sum` and `reduce_mean` and the shape operations `transpose`, `reshape`, `flatten`, `slice`, and `concat`.
+The four normalization layers `layer_norm`, `rms_norm`, `group_norm`, and `l2_norm` were added later, as were the `silu` activation and a set of unary math operations that includes `exp`, `sqrt`, `rsqrt`, `log`, `erf`, and `cos`.
+These later additions were verified with a finite-difference reference at the same cosine.
+The normalization gradients receive the per-channel scale again as a supplied value-input, since the engine has no constant-tensor operation that stores it.
+The registered operations are grouped by kind ([table](#tbl:c15-gradients)).
 
 | Group | Operations with a registered gradient |
 | --- | --- |
@@ -59,21 +63,22 @@ The registered operations group by kind ([table](#tbl:c15-gradients)).
 | Normalization | `layer_norm`, `rms_norm`, `group_norm`, `l2_norm` |
 | Unary math | `exp`, `sqrt`, `rsqrt`, `log`, `erf`, `cos` |
 
-Table: The registered gradient vocabulary, each verified to a cosine of $1.0000$ against the closed form or a finite-difference reference at the fp16 error level. {#tbl:c15-gradients}
+Table: The registered gradient vocabulary, each entry verified to a cosine of $1.0000$ with the closed form or a finite-difference reference at the fp16 error level. {#tbl:c15-gradients}
 
-With the normalization gradients present, a transformer block, normalization-based convolutional network, and gated linear network all train end to end on the engine, where previously only a plain multilayer network did.
-Some operations have a forward but no registered gradient, among them `cumsum`, `amax`, `amin`, and several parametric activations.
-A model that uses one of those compiles and runs its forward pass, then the backward construction raises an explicit error rather than producing a silently wrong gradient.
-The gap there is coverage, not correctness.
+The normalization gradients allow a transformer block, a normalization-based convolutional network, and a gated linear network to train end to end on the engine.
+Before these gradients were added, only a plain multilayer network trained end to end.
+Operations such as `cumsum`, `amax`, `amin`, and several parametric activations have a forward operation but no registered gradient.
+A model that uses one of these operations compiles and runs its forward pass, after which the backward construction raises an explicit error instead of producing a silently wrong gradient.
+The missing gradients thus limit coverage and do not affect correctness.
 
 ## A resident-state training step
 
-The optimizer state stays resident on the engine across steps, through the buffer-aliasing mechanism of chapter 2.
-The first and second moments of an adaptive optimizer, along with the weights themselves, persist as buffers in the engine working set from one dispatch to the next.
-The host sends only the per-step minibatch and the scalar learning rate, and reads the weight buffers back at a checkpoint.
-The large held tensors never cross the host boundary on every step.
+The buffer-aliasing mechanism of chapter 2 keeps the optimizer state resident on the engine across steps.
+The weights and the first and second moments of an adaptive optimizer persist as buffers in the engine working set from one dispatch to the next.
+The host sends only the per-step minibatch and the scalar learning rate and reads the weight buffers back at a checkpoint.
+Thus, the large resident tensors do not cross the host boundary on every step.
 
-One dispatch advances the network by one optimizer step, as [listing](#lst:c15-step) shows: forward, backward, and update in a single submitted graph.
+As [listing](#lst:c15-step) shows, one dispatch advances the network by one optimizer step, with the forward pass, the backward pass, and the update in a single submitted graph.
 
 ```python
 # Resident buffers, allocated once and kept in the engine working set:
@@ -91,30 +96,32 @@ for step in range(num_steps):
     # M, V, W remain resident; host sends only (x, y, lr_t) next step
 ```
 
-Listing: A resident-state training step run as one engine graph, with weights and optimizer moments resident across steps. {#lst:c15-step}
+Listing: A resident-state training step run as one engine graph, in which the weights and optimizer moments are resident across steps. {#lst:c15-step}
 
 The adaptive update is
 
 $$W_{t+1} = W_t - \eta_t \frac{M_t}{\sqrt{V_t} + \epsilon}, \quad M_t = \beta_1 M_{t-1} + (1 - \beta_1) g_t, \quad V_t = \beta_2 V_{t-1} + (1 - \beta_2) g_t^2$$
 
 where $g_t$ is the gradient from the backward graph.
-The host-supplied learning rate $\eta_t$ already absorbs any loss scaling, because the scale factor cancels in the ratio $M_t / \sqrt{V_t}$ and must not be divided out a second time.
+The host-supplied learning rate $\eta_t$ already absorbs any loss scaling because the scale factor cancels in the ratio $M_t / \sqrt{V_t}$.
+The scale factor must thus not be divided out a second time.
 
-A small convolutional network trains this way to a final test accuracy of $0.9080$.
-On the M1 generation, the seeded handwritten-digit network reaches that accuracy after 300 steps, deterministic and reproducible to the digit across runs.
+A small convolutional network trained in this way has a final test accuracy of $0.9080$.
+For the M1 generation, the seeded handwritten-digit network has this accuracy after 300 steps of training that is deterministic and reproducible to the digit across runs.
 
 ## Conv weight-gradient divergence
 
-One gradient path diverges in fp16 on the M1 and the M2 generations.
-The convolution is built from a patch-extraction step, a set of width-offset slices, followed by a matmul.
-A nonzero-offset width slice on these generations saturates above 4094, the bound derived in chapter 3 and guarded in chapter 19.
+One gradient, the conv weight-gradient, diverges in fp16 on the M1 and the M2 generations.
+The convolution is built from a patch-extraction step followed by a matmul, where the patch extraction is a set of width-offset slices.
+For these generations, a width slice with a nonzero offset saturates above the bound of 4094 that is derived in chapter 3 and guarded in chapter 19.
 
-The weight-gradient runs the backward activations back through those same width-offset slices.
-When the loss-scaled backward activations exceed about 4094, a few weight-gradient elements saturate to infinity and the gradient is corrupted.
-The break is magnitude-gated and finite-to-infinity, not a small rounding error: at a fixed shape the path is exact at loss scale 384 and produces its first infinity at loss scale 512.
-A larger input magnitude crosses the same threshold at a lower loss scale.
+The weight-gradient passes the backward activations through the same width-offset slices.
+If the loss-scaled backward activations exceed about 4094, then a few weight-gradient elements saturate to infinity and corrupt the gradient.
+Unlike a small rounding error, the failure is magnitude-gated and replaces a finite value with infinity.
+For a fixed shape, the weight-gradient is exact at loss scale 384 and has its first infinity at loss scale 512.
+For a larger input magnitude, the same threshold is crossed at a lower loss scale.
 
-The input magnitude and the loss scale cross the threshold independently, as [table](#tbl:c15-saturation) records across a sweep of both.
+In a sweep of the input magnitude and the loss scale, each crosses the threshold independently ([table](#tbl:c15-saturation)).
 
 | Input scale | Loss scale | Result | Infinities |
 | ---: | ---: | --- | ---: |
@@ -125,20 +132,21 @@ The input magnitude and the loss scale cross the threshold independently, as [ta
 | 1 | 1024 | saturates | 8 |
 | 4 | 256 | saturates | 36 |
 
-Table: Conv weight-gradient saturation at a fixed shape, finite-to-infinity and magnitude-gated. {#tbl:c15-saturation}
+Table: Finite-to-infinity, magnitude-gated saturation of the conv weight-gradient at a fixed shape. {#tbl:c15-saturation}
 
-A 1x1 convolution does not touch the slice path, because it has no width-offset patch slice.
 The hazard is limited.
-A convolution-first network sends the normalization-bounded input through the width-offset slices on the forward side, where values stay well below 4094 regardless of loss scale.
-Its conv input-gradient, the path that would take the loss-scaled gradient through the slice, is discarded because no layer precedes the first convolution.
-The handwritten-digit network trains correctly at loss scales of 128, 1024, and 65536, with overlapping curves and final accuracies of $0.9070$, $0.9080$, and $0.9100$.
-The residual risk is a network that pushes width-offset-slice values in the weight-gradient path past 4094, which a preflight check can flag on the M1 and M2 generations.
-The M5 generation takes a different slice route and has no such saturation; the non-saturating route arrives on the A15 generation and later.
+A 1x1 convolution has no width-offset patch slice and thus does not use the saturating slices.
+A convolution-first network sends the normalization-bounded input through the width-offset slices on the forward side, where the values are well below 4094 regardless of the loss scale.
+The conv input-gradient of such a network, which would send the loss-scaled gradient through the slice, is discarded because no layer precedes the first convolution.
+For loss scales of 128, 1024, and 65536, the handwritten-digit network trains correctly with overlapping curves and final accuracies of $0.9070$, $0.9080$, and $0.9100$, respectively.
+The remaining risk is a network whose width-offset-slice values in the weight-gradient exceed 4094.
+A preflight check can flag such a network on the M1 and M2 generations.
+The M5 generation uses a different slice route, which is present on the A15 generation and later, and has no such saturation.
 
 ## Cross-generation parity
 
-The same seeded network trains deterministically on both generations, with the data order and initialization fixed.
-The two accuracy curves track to three decimals through all 300 steps and part by a single borderline prediction at the end ([table](#tbl:c15-parity)).
+For a fixed data order and initialization, the same seeded network trains deterministically on both generations.
+The two accuracy curves track to three decimals through all 300 steps and differ by a single borderline prediction at the end ([table](#tbl:c15-parity)).
 
 | Step | M1 test accuracy | M5 test accuracy |
 | ---: | ---: | ---: |
@@ -150,14 +158,15 @@ The two accuracy curves track to three decimals through all 300 steps and part b
 | 250 | 0.9080 | 0.9070 |
 | 300 | 0.9080 | 0.9070 |
 
-Table: The seeded handwritten-digit network trained identically on both generations, deterministic and reproducible. {#tbl:c15-parity}
+Table: Test accuracy of the seeded handwritten-digit network for identical, deterministic, and reproducible training on both generations. {#tbl:c15-parity}
 
-That one-sample gap is the end-to-end signature of the per-operation cross-generation fp16 difference, at most one unit in the last place per operation, accumulating across 300 steps until it flips one near-threshold logit.
-The difference does not vanish, but it is far too small to affect the trained model, so training is portable across the two generations.
+The per-operation fp16 difference between the generations is at most one unit in the last place.
+The one-sample gap is the end-to-end effect of this difference, which accumulates across 300 steps until it flips one near-threshold logit.
+Since the difference is too small to affect the trained model, though it does not vanish, training is portable across the two generations.
 
 ## A resident-state training loop
 
-The weights are declared as trainable graph inputs and the optimizer moments allocated once, both outside the step loop ([listing](#lst:c15-loop)).
+Outside the step loop, the weights are declared as trainable graph inputs and the optimizer moments are allocated once ([listing](#lst:c15-loop)).
 
 ```python
 graph G:
@@ -180,11 +189,11 @@ for step in 1..300:
 W_final = read(W)                             # read the weights back at a checkpoint
 ```
 
-Listing: A resident-state training loop, keeping the weights and optimizer moments resident across all 300 steps. {#lst:c15-loop}
+Listing: A resident-state training loop in which the weights and optimizer moments are resident across all 300 steps. {#lst:c15-loop}
 
 ## Reference: training correctness and the numeric edge
 
-Everything this chapter establishes about correctness reduces to a handful of figures and one guarded numeric edge ([table](#tbl:c15-reference)).
+The correctness results of this chapter are a few values and one guarded numeric edge ([table](#tbl:c15-reference)).
 
 | Quantity | Value |
 | --- | ---: |
@@ -198,9 +207,10 @@ Everything this chapter establishes about correctness reduces to a handful of fi
 | First infinity at fixed shape | loss scale 512 (exact at loss scale 384) |
 | Generations with the saturation | M1 and M2; non-saturating on A15 and later |
 
-Table: The training correctness figures and the single guarded numeric edge. {#tbl:c15-reference}
+Table: The training correctness values and the one guarded numeric edge. {#tbl:c15-reference}
 
 ## Capability and its scale
 
-Training reaches the engine for the supported operation set, with the optimizer state resident across steps and the conv weight-gradient as the one guarded numeric edge.
-The loop is dispatch-bound: the per-step work is small relative to the dispatch cost, so at this scale the engine is no faster than the host or the graphics processor.
+For the supported operation set, training runs on the engine with the optimizer state resident across steps and the conv weight-gradient as the one guarded numeric edge.
+The training loop is dispatch-bound because the per-step work is small relative to the dispatch cost.
+Thus, the engine is no faster than the host or the graphics processor at this scale.

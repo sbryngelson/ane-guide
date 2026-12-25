@@ -1,11 +1,11 @@
 # Methodology
 
-> Every finding rests on one of four techniques: a direct private-runtime path, static decompilation of the stack, live read-only instrumentation, and compile-and-run probing.
-> The results come from two measured silicon points: M1/H13 as the primary host and M5/H17s as the second.
-> Claims are marked as measured on a named generation, or as predicted.
+> Each finding was obtained by one of four techniques, namely a direct private-runtime path, static decompilation of the stack, live read-only instrumentation, or compile-and-run probing.
+> The results are from two measured silicon points, M1/H13 as the primary host and M5/H17s as the second.
+> Each claim is marked either as measured on a named generation or as predicted.
 
-The direct private-runtime path, static decompilation, live instrumentation, and cross-silicon measurement come at the engine from different sides ([figure](#fig:meth-evidence)).
-Every quantitative claim in this guide is either measured on running silicon, read out of a binary or table, or marked as predicted from those artifacts.
+The direct private-runtime path, static decompilation, live instrumentation, and cross-silicon measurement are separate lines of evidence about the engine ([figure](#fig:meth-evidence)).
+Every quantitative claim in this guide is measured on running silicon, read out of a binary or table, or marked as predicted from those artifacts.
 
 ```mermaid
 %% caption: The four lines of evidence behind the guide findings. {#fig:meth-evidence}
@@ -19,14 +19,15 @@ flowchart LR
 
 ## Reaching the engine
 
-The engine was reached without the public model framework.
-The same private Espresso and dispatch runtime that the system's own dispatchers use is callable from ordinary user space.
-No high-level framework is in the path, and the operations the compiler accepts need no special entitlement.
-The compiler lowers a graph to the engine's program format, and the runtime loads it and drives it through an execution stream directly.
-This route bypasses the public compute-unit selector [AppleCoreML], and every measured result in the guide was taken on it.
+The engine was accessed without the public model framework.
+The same private Espresso and dispatch runtime that the system's dispatchers use is callable from ordinary user space.
+This direct path includes no high-level framework and needs no special entitlement for the operations that the compiler accepts.
+The compiler lowers a graph to the engine's program format, which the runtime loads and drives directly through an execution stream.
+The direct path bypasses the public compute-unit selector [AppleCoreML] and was used for every measured result in the guide.
 
-In-process instrumentation mapped the dispatch path: a library inserted into the dispatching process interposed on the kernel-driver calls.
-The mapping showed the dispatch as input and output surfaces passed to an asynchronous driver selector, and it located the boundary below which user space cannot see.
+The dispatch path was mapped by in-process instrumentation, in which a library inserted into the dispatching process interposed on the kernel-driver calls.
+The mapping showed that a dispatch consists of input and output surfaces passed to an asynchronous driver selector.
+It also located the boundary below which nothing is visible from user space.
 
 ## Static analysis of the stack
 
@@ -41,36 +42,41 @@ The structure of the stack was read out of its decompiled binaries ([table](#tbl
 
 Table: The four decompiled artifacts of the stack and what static analysis read out of each. {#tbl:meth-artifacts}
 
-Apple distributes the firmware on the M1 unencrypted, an ARM64 real-time-kernel image behind an image wrapper.
-Its execution loop, its driver, and its ninety-three-command host protocol were read straight out of that image.
+Apple distributes the M1 firmware unencrypted as an ARM64 real-time-kernel image behind an image wrapper.
+The execution loop, driver, and ninety-three-command host protocol of the firmware were read directly out of that image.
 The compiler lowers a graph to a ninety-seven-operation internal vocabulary that is a superset of the public set.
-Static reading of those passes separated the hidden internal operations from the user-reachable ones.
+Static reading of the compiler passes separated the hidden internal operations from the user-reachable ones.
 
 ## Live instrumentation
 
-The running values that static reading cannot recover came from instruments that escalate in privilege, each one read-only or recoverable on a dedicated host.
-A user-space counter interface exposed live hardware counters: DRAM bytes moved, energy in millijoules, and clock frequency.
-Sampling those counters around a hot loop gave the roofline directly.
-That fixed the M1 at about 12 fp16 TFLOP/s of compute, about 85 GB/s of DRAM bandwidth, and near 0.5 pJ per FLOP sustained, 0.37 at the compute optimum.
-It also fixed a 2 MB on-chip working-set threshold, confirmed by the counters falling off exactly where the working set crosses 2 MB.
+Running values, which static reading cannot recover, were obtained from instruments of increasing privilege, each of which is read-only or recoverable on a dedicated host.
+A user-space counter interface exposed the live hardware counters for DRAM bytes moved, energy in millijoules, and clock frequency.
+We sampled these counters around a hot loop to obtain the roofline directly.
+For the M1, this roofline is about 12 fp16 TFLOP/s of compute and about 85 GB/s of DRAM bandwidth.
+The energy is near 0.5 pJ per FLOP sustained and 0.37 pJ per FLOP at the compute optimum.
+The sampling also gave a 2 MB on-chip working-set threshold.
+The counters decrease exactly where the working set crosses 2 MB, which confirms this threshold.
 A signpost trace on the engine subsystem gave the op-level event sequence and independently confirmed the bundle finding that each dispatch wraps three driver requests.
 
 The lowest-level instrument was kernel tracing with boot security lowered on a wipeable development machine.
-Read-only function-boundary tracing instrumented over a hundred thousand kernel probes, about eighteen hundred of them inside the engine driver, with no driver extension and no crash class.
-That trace captured the expanded program binary that does not exist on disk.
-The binary is a sectioned executable lowered below user space whose program section is a list of forty-four-byte records, each one a register write that wires a buffer address into a direct-memory-access engine.
+Read-only function-boundary tracing instrumented over a hundred thousand kernel probes with no driver extension and no crash class.
+About eighteen hundred of these probes are inside the engine driver.
+This trace captured the expanded program binary that does not exist on disk.
+The binary is a sectioned executable, lowered below user space, whose program section is a list of forty-four-byte records.
+Each record is a register write that wires a buffer address into a direct-memory-access engine.
 
 ## Attestation versus reachability
 
-A capability listed in a hardware table or accepted by the frontend attests existence, not that the engine will run it.
-Only a compile-and-run on the target confirms a capability.
-One case forced the rule: the hardware abstraction layer advertises three-dimensional convolution and the intermediate language recognizes it, yet it fails backend lowering on every device mask and never reaches the engine.
-Two-dimensional convolution, fused attention path, normalization family, and activation and reduction set appear here because they survived compile-and-run probing.
-The same rule, read off the counters and the device mask, separates operations that compile but route to the CPU or GPU from operations that run on the engine.
+A listing in a hardware table or acceptance by the frontend attests that a capability exists and does not attest that the engine will run it.
+A capability is confirmed only by a compile-and-run on the target.
+We adopted this rule because of three-dimensional convolution, which the hardware abstraction layer advertises and the intermediate language recognizes.
+However, this operation fails backend lowering on every device mask and is never passed to the engine.
+The two-dimensional convolution, fused attention path, normalization family, and activation and reduction set are reported here because they passed compile-and-run probing.
+The same rule, evaluated from the counters and the device mask, separates operations that compile but are routed to the CPU or GPU from operations that run on the engine.
 
 ## What each technique cannot see
 
-The boundaries do not overlap ([table](#tbl:meth-boundaries)).
+The observation boundaries of the techniques do not overlap ([table](#tbl:meth-boundaries)).
 
 | Technique | What it observes | What it cannot observe |
 | --- | --- | --- |
@@ -80,48 +86,58 @@ The boundaries do not overlap ([table](#tbl:meth-boundaries)).
 | kernel function-boundary tracing | the expanded program binary and the section layout it lowers | the semantic identity of an individual register, virtualized per load by the memory-management unit |
 | compile-and-run on the target | what the engine accepts and runs, and its numeric output | another generation's behavior, which requires that chip to measure |
 
-Table: Each characterization technique paired with what it observes and the boundary it cannot cross. {#tbl:meth-boundaries}
+Table: What each characterization technique observes and what it cannot observe. {#tbl:meth-boundaries}
 
-The last unmapped item is the name of each individual silicon register.
-Its address is a per-load device address that the memory-management unit remaps on every load, the firmware writes it through a generic writer with no address-to-name table, and the per-offset naming is undocumented.
-Address virtualization and undocumented silicon leave a labeling gap; no deeper layer went uncaptured.
+The name of each individual silicon register is the last unmapped item.
+The address of a register is a per-load device address that the memory-management unit remaps on every load.
+The firmware writes it through a generic writer with no address-to-name table.
+The per-offset naming is also undocumented.
+Thus, address virtualization and undocumented silicon leave a labeling gap, though no deeper layer went uncaptured.
 
 ## Two measured silicon points
 
-Every cross-generation claim is anchored on silicon that was measured directly.
+Every cross-generation claim is based on silicon that was measured directly.
 The M1, internally H13, is the primary measurement host.
-It fixed the roofline, unencrypted firmware decode, kernel capture of the expanded program down to the register-write records, operation-conformance set, and all four axes of the fp16 divergence model.
-It is also where the system-wide compile service was characterized.
-A rapid burst of compile crashes spaced faster than the daemon's ten-second relaunch drives an unrelated control compile from 120 ms to a multi-minute hang.
-This is a rate condition rather than a per-crash leak, recoverable only by terminating the daemon.
+The M1 measurements established the roofline, the unencrypted firmware decode, the kernel capture of the expanded program down to the register-write records, the operation-conformance set, and all four axes of the fp16 divergence model.
+The system-wide compile service was also characterized on the M1.
+For a rapid burst of compile crashes spaced faster than the ten-second relaunch of the daemon, the time of an unrelated control compile increases from 120 ms to a multi-minute hang.
+This hang is a rate condition, not a per-crash leak, and is recoverable only by terminating the daemon.
 
 The M5, internally H17s, is the second measured point and confirmed the cross-generation scaling.
-It established that the numeric divergence accumulates to at most a fraction of a percent over a full training run, that the family-wide capability limits are not specific to one chip, and that the operation set is portable across the generations.
-A capability table can be cross-compiled statically for an unmeasured generation, but only the chip itself confirms its numerics.
+The M5 measurements established that the numeric divergence accumulates to at most a fraction of a percent over a full training run.
+They also established that the family-wide capability limits are not specific to one chip and that the operation set is portable across the generations.
+A capability table can be cross-compiled statically for an unmeasured generation, but its numerics are confirmed only by the chip itself.
 
-The M5 ran with System Integrity Protection enabled, the shipping configuration, while the lowest-level M1 instrumentation lowered boot security.
-Security and isolation claims therefore take the M5 as the authoritative point, since it reports the entitlement gates, exclave boundary, and counter access a normal client meets under the enforced configuration.
+The M5 ran with System Integrity Protection enabled, which is the shipping configuration, whereas boot security was lowered for the lowest-level M1 instrumentation.
+Thus, the M5 is the authoritative point for security and isolation claims, since its results show the entitlement gates, exclave boundary, and counter access that a normal client encounters under the enforced configuration.
 
 ## Reproducing the measurements
 
-Every headline number maps to one command and one committed result file, taken in a fixed environment.
-The measurements were taken with ANECompiler 9.509.0, whose intermediate-language component is versioned 3520.4.1, on macOS 14 or later (verified on macOS 26.5), with Python 3.10 or later (developed and verified on Python 3.14), and with numpy as the only core numeric dependency.
-Python 3.10 is the floor because several core modules use PEP 604 union syntax in runtime-evaluated signatures.
+Every headline number was taken in a fixed environment and corresponds to one command and one committed result file.
+The measurements were taken with ANECompiler 9.509.0, whose intermediate-language component is versioned 3520.4.1.
+The environment is macOS 14 or later (verified on macOS 26.5) and Python 3.10 or later (developed and verified on Python 3.14), with numpy as the only core numeric dependency.
+Python 3.10 is the minimum version because several core modules use PEP 604 union syntax in runtime-evaluated signatures.
 
-A single top-level driver script runs the full sequence and is fail-soft: it reports and skips a device or power step that cannot run, so the deterministic claims still reproduce.
-Beneath it are the individual measurement harnesses, each producing a committed result file, so a paper claim resolves to a command and to a stored result.
+A single top-level driver script runs the full sequence and is fail-soft.
+A device or power step that cannot run is reported and skipped, so the deterministic claims still reproduce.
+Each of the individual measurement harnesses beneath this script produces a committed result file.
+As a result, a paper claim resolves to a command and to a stored result.
 A capability smoke test and an operation smoke test confirm that the closed capability set and every released operation compile and run on the engine.
-A corpus runner is the correctness gate that the optimizer is held to.
-A device-comparison harness records latency and speed-per-watt across the engine, GPU, and CPU; a roofline harness records the saturation and bandwidth ceilings.
-Both harnesses write JSON result files that the committed roofline analysis and figure are built from.
+A corpus runner is the correctness gate that the optimizer must pass.
+A device-comparison harness records latency and speed-per-watt across the engine, GPU, and CPU.
+A roofline harness records the saturation and bandwidth ceilings.
+Both harnesses write JSON result files, from which the committed roofline analysis and figure are built.
 
-The numbers come with limits.
+The numbers have the following limits.
 
-- The per-rail power figures come from the system power estimator, `powermetrics`, which reports a modeled estimate rather than an independent wall-meter measurement.
+- The per-rail power figures are from the system power estimator, `powermetrics`, which reports a modeled estimate and not an independent wall-meter measurement.
   No separate validation of that estimator was performed, so the reported total-package active power with idle subtracted is a calibrated estimate.
 - The work runs on Apple silicon only.
-  It installs on any platform but cannot run without an Apple silicon Mac and the built dispatch library, and there is no CPU, GPU, or other fallback for the engine path.
-- The path calls private Apple framework symbols tied to ANECompiler 9.509.0.
-  A macOS update can break the dispatch-library build or the dispatch path, and none of it is an Apple API contract.
-- Determinism splits by claim type.
-  The capability census, operation conformance check, operation smoke test, and correctness corpus are deterministic pass-or-fail gates; the device-comparison, serving, and roofline numbers are measurements and vary run to run.
+  The code installs on any platform but cannot run without an Apple silicon Mac and the built dispatch library.
+  The engine path has no CPU, GPU, or other fallback.
+- The engine path calls private Apple framework symbols that are tied to ANECompiler 9.509.0.
+  A macOS update can break the dispatch-library build or the dispatch path.
+  No part of the engine path is an Apple API contract.
+- Determinism depends on the claim type.
+  The capability census, operation conformance check, operation smoke test, and correctness corpus are deterministic pass-or-fail gates.
+  The device-comparison, serving, and roofline numbers are measurements and vary from run to run.

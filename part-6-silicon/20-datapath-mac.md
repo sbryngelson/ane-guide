@@ -1,14 +1,15 @@
 # 20. Datapath and MAC geometry
 
-> The multiply-accumulate array is four cores on the M1, each with an eight-deep accumulator file, reading every geometry constant from a per-chip hardware-abstraction table.
-> The lane width emits eight output channels per cycle in the int8 fast path and four in the default fp16 path.
-> Output channels are the dimension that splits across cores and across accumulator passes.
-> Each core reduces through a radix-4 tree of fp16-rounded tiles into one wide running accumulator of fp32 class, rounding to fp16 only at the output port.
-> The firmware has no convolution, Winograd, or systolic code: it is the real-time kernel and the tile, kernel, and output direct-memory-access plumbing, and nothing else.
+> For the M1, the multiply-accumulate array has four cores with an eight-deep accumulator file each.
+> Every geometry constant is read from a per-chip hardware-abstraction table.
+> The lane width is eight output channels per cycle for the int8 fast path and four for the default fp16 path.
+> Output channels are the dimension that is split across cores and across accumulator passes.
+> Each core reduces its input through a radix-4 tree of fp16-rounded tiles into one wide running accumulator of fp32 class that is rounded to fp16 only at the output port.
+> The firmware contains no convolution, Winograd, or systolic code and consists only of the real-time kernel and the tile, kernel, and output direct-memory-access plumbing.
 
 The array is a set of cores, accumulators, and lanes whose dimensions are constants in the compiler and in a per-chip hardware-abstraction table.
-The compiler supplies it by re-basing direct-memory-access engines per tile.
-Those dimensions and the roofline that follows from them are in [table](#tbl:c20-geometry).
+The compiler supplies the array by re-basing direct-memory-access engines per tile.
+These dimensions, and the roofline that follows from them, are given in [table](#tbl:c20-geometry).
 
 ## Geometry constants
 
@@ -24,15 +25,16 @@ Those dimensions and the roofline that follows from them are in [table](#tbl:c20
 | patch-width cap, log2 | `0x410` | 9 | M1 |
 | working-set cap | `0x1b8` | 2 MB | M1 |
 
-Table: The multiply-accumulate array geometry constants, with hardware-abstraction-table offset, M1 value, and the scope over which each holds. {#tbl:c20-geometry}
+Table: The geometry constants of the multiply-accumulate array, with the hardware-abstraction-table offset, the M1 value, and the scope over which each constant holds. {#tbl:c20-geometry}
 
-The compiler's performance model reads the array geometry from these fields in the per-chip hardware-abstraction table.
-The core count is keyed to the die rather than to the generation.
-The decoded four-core figure on the M1 counts physical compute sets, which the per-core power-rail step confirms below.
-Apple's published per-chip figure, the 16-core count the I/O registry also reports, is a different quantity [AppleANE].
-The M1 has four cores; the M5 generation has sixteen; small reference variants have one.
-The accumulator budget of eight, uniform across every chip, is the depth of the accumulator file per core in work units.
-An operation fits single-buffered when its accumulator demand is at most eight, and double-buffered when twice its demand is at most eight, so double-buffering holds up to a demand of four.
+The performance model of the compiler reads the array geometry from these fields of the per-chip hardware-abstraction table.
+The core count is keyed to the die and not to the generation.
+The M1 has four cores, the M5 generation has sixteen, and small reference variants have one.
+The four-core figure decoded for the M1 counts physical compute sets, as the per-core power-rail step confirms below.
+The 16-core count that Apple publishes per chip and that the I/O registry also reports is a different quantity [AppleANE].
+The accumulator budget is eight on every chip and is the depth of the accumulator file per core in work units.
+An operation fits single-buffered when its accumulator demand is at most eight.
+An operation fits double-buffered when twice its demand is at most eight, so double-buffering holds up to a demand of four.
 
 ## Output channels per cycle and the lane width
 
@@ -43,9 +45,9 @@ Two accessors of the performance model set the lane width ([table](#tbl:c20-lane
 | `GetNumOutputChannelsPerCycle` | 8 (int8 fast path), 4 (fp16 default), 2 or 1 (narrow modes) | data type and mode |
 | `GetNumOutputChannelsPerAccumulator` | 8 / 4 / 2 / 1 (table below) | source-patch size |
 
-Table: The two lane-width accessors of the performance model, with what each returns and the input that selects the value. {#tbl:c20-lane-accessors}
+Table: The two lane-width accessors of the performance model, with the values that each returns and the input that selects the value. {#tbl:c20-lane-accessors}
 
-The second accessor selects among four per-accumulator channel counts by source-patch size, each held at its own hardware-abstraction-table offset ([table](#tbl:c20-oc-per-acc)).
+The second accessor selects by source-patch size among four per-accumulator channel counts that are each stored at a separate hardware-abstraction-table offset ([table](#tbl:c20-oc-per-acc)).
 
 | HAL offset | output channels per accumulator | selected when |
 | --- | --- | --- |
@@ -54,43 +56,53 @@ The second accessor selects among four per-accumulator channel counts by source-
 | `0x3b8` | 2 | default, format 3 / fp16-packed |
 | `0x3c0` | 1 | default, non-format-3 and not half-work-unit |
 
-Table: Output channels per physical accumulator slot, the hardware-abstraction-table offset holding each value, and the source-patch size that selects it. {#tbl:c20-oc-per-acc}
+Table: Output channels per physical accumulator slot, with the hardware-abstraction-table offset of each value and the source-patch size that selects it. {#tbl:c20-oc-per-acc}
 
-Each of the four values is its own field in the hardware-abstraction table, at offsets `0x3a8`, `0x3b0`, `0x3b8`, and `0x3c0`, and `GetNumOutputChannelsPerAccumulator` returns the one the operation's source-patch mode selects.
-The values are uniform across every chip in the set, so the multiplexing law is architectural, not per-die.
-The source-patch mode is set by `ComputeSmallSourceMode`, which classifies an operation as default, small, or tiny from the output tensor dimensions against the kernel: tiny mode requires a source of at least 2 that fits the field at `0x338`, which is 4 on the M1.
+The four values are separate fields of the hardware-abstraction table at offsets `0x3a8`, `0x3b0`, `0x3b8`, and `0x3c0`.
+`GetNumOutputChannelsPerAccumulator` returns the value that the source-patch mode of the operation selects.
+The values are uniform across every chip in the set, so the multiplexing law is architectural and not per-die.
+`ComputeSmallSourceMode` sets the source-patch mode by classifying an operation as default, small, or tiny from a comparison of the output tensor dimensions with the kernel.
+Tiny mode requires a source of at least 2 that fits the field at `0x338`, which has a value of 4 for the M1.
 
 The lane width is the column dimension of the systolic tile.
-`GetNumOutputChannelsPerCycle` sets the per-cycle count: eight in the int8 fast path, four in the default fp16 path, and two or one for narrow modes.
-One core streams an input patch and emits up to that many output channels per cycle, the eight-wide case being double-int8 mode.
+`GetNumOutputChannelsPerCycle` sets the per-cycle count to eight for the int8 fast path, four for the default fp16 path, and two or one for narrow modes.
+One core streams an input patch and emits up to that many output channels per cycle, where the eight-wide case is double-int8 mode.
 `GetNumOutputChannelsPerAccumulator` sets how many output channels time-share one physical accumulator slot.
-A tiny input patch underuses the array spatially, so the compiler packs eight output channels onto one accumulator to keep the multipliers busy; with a large patch each output channel keeps its own accumulator.
+A tiny input patch underuses the array spatially, so the compiler packs eight output channels onto one accumulator to keep the multipliers busy.
+For a large patch, each output channel has a separate accumulator.
 
 ## Radix-4 reduction and wide accumulator
 
-The reduction that supplies one accumulator runs in two stages.
-The first stage groups input lanes into tiles of four, each rounded to fp16.
-Those fp16-rounded tiles then feed a single wide running accumulator of fp32 class, with the rounding back to fp16 deferred to the output port.
+The reduction that supplies one accumulator has two stages.
+In the first stage, input lanes are grouped into tiles of four and each tile is rounded to fp16.
+The fp16-rounded tiles are accumulated in a single wide running accumulator of fp32 class, for which the rounding back to fp16 is deferred to the output port.
 
-The fan-in of four comes from measurement rather than from the table.
-A reduction of `[+B, -B, +1]` triples, repeated sixteen times so that the true sum is sixteen, returns sixteen survivors below a partial magnitude of 4096 and saturates to exactly four survivors for every `B` at or above 4096.
-The saturation count of four is the radix-4 tile signature: once a tile has a partial at or above 4096, the unit increments sharing that tile fall below half of the fp16 spacing and vanish, and the three-element triple period beats against the four-lane tile to leave four unaffected lanes.
-The threshold is at 4096 because that is where the fp16 spacing first reaches four.
-The result is layout-independent: the `[+B, -B, +1]` and `[+B, +1, -B]` orderings return byte-identical values, so the hardware reduction order is a fixed lattice over lane index.
+The fan-in of four is a measured value and is not read from the table.
+We reduce `[+B, -B, +1]` triples repeated sixteen times, for which the true sum is sixteen.
+The reduction returns sixteen survivors below a partial magnitude of 4096 and saturates to exactly four survivors for every `B` at or above 4096.
+The saturation count of four is the signature of a radix-4 tile.
+Once a tile has a partial at or above 4096, the unit increments that share the tile are below half of the fp16 spacing and are lost.
+The three-element triple period beats against the four-lane tile and leaves four lanes unaffected.
+The threshold is 4096 because the fp16 spacing first equals four there.
+The result is independent of layout, since the `[+B, -B, +1]` and `[+B, +1, -B]` orderings return byte-identical values.
+Thus, the hardware reduction order is a fixed lattice over lane index.
 
 The cross-tile accumulator is wider than fp16.
-A reduction of one value of 4096 followed by 1024 ones returns 5116, between the naive-fp16 result 4096 and the exact 5120, and sixteen unit increments all survive next to a partial of 8192 where an fp16 accumulator would drop most of them.
+A reduction of one value of 4096 followed by 1024 ones returns 5116, which is between the naive-fp16 result of 4096 and the exact 5120.
+Next to a partial of 8192, sixteen unit increments all survive, whereas an fp16 accumulator would drop most of them.
 The radix-4 first stage is consistent with the eight-work-unit accumulator file, since four input lanes plus margin fit the per-core budget.
 
 ## Output-channel-group tiling
 
 The compiler tiles output channels into output-channel groups sized to the accumulator file.
-`ComputeMaxOcgSize` derives the group size from the accumulator budget, the kernel-element count, and a per-format byte cap.
+`ComputeMaxOcgSize` derives the group size from the accumulator budget, the kernel-element count, and a per-format byte cap as
 
 $$\mathrm{OCG} = \min\!\left( \mathrm{floor\_pow2}\!\left( \frac{8}{k_W \, k_H \, k_D} \right), \; \mathrm{byte\_cap} \right),$$
 
-where the byte cap is 32, 16, or 8 bytes per kernel element depending on the weight format, read from the hardware-abstraction table at offset `0x388`, `0x390`, or `0x398`.
-In compiler terms, `ComputeMaxOcgSize` reads the accumulator budget at field `0x0c`, divides it by the kernel-element count, rounds down to a power of two, and clamps to the per-format byte cap, as [listing](#lst:c20-ocg-size) gives.
+where the byte cap is 32, 16, or 8 bytes per kernel element depending on the weight format.
+The cap is read from the hardware-abstraction table at offset `0x388`, `0x390`, or `0x398`.
+In compiler terms, `ComputeMaxOcgSize` reads the accumulator budget at field `0x0c` and divides it by the kernel-element count.
+The quotient is rounded down to a power of two and clamped to the per-format byte cap ([listing](#lst:c20-ocg-size)).
 
 ```python
 # ComputeMaxOcgSize: output-channel-group size for one pass
@@ -100,24 +112,25 @@ byte_cap   = HAL[ocg_cap_offset(format)] / (kW * kH * kD)   # 0x388/0x390/0x398 
 OCG        = min( ComputeMaxOcg(budget, acc_per_oc), byte_cap )
 ```
 
-Listing: How the compiler computes the output-channel-group size for one pass from the accumulator budget, kernel-element count, and per-format byte cap. {#lst:c20-ocg-size}
+Listing: The output-channel-group size that the compiler computes for one pass from the accumulator budget, kernel-element count, and per-format byte cap. {#lst:c20-ocg-size}
 
-A 1-by-1 convolution has a kernel-element count of one, so it admits a large group.
-At a kernel-element count of nine, a 3-by-3 convolution gets a group roughly nine times smaller and needs more passes over the input.
-The compiler relieves that pressure by selecting Winograd for dense 3-by-3 stride-1 convolutions, since the transform cuts the effective kernel-element count.
+A 1-by-1 convolution has a kernel-element count of one and thus admits a large group.
+A 3-by-3 convolution has a kernel-element count of nine, so its group is roughly nine times smaller and it needs more passes over the input.
+The compiler reduces this accumulator pressure by selecting Winograd for dense 3-by-3 stride-1 convolutions, since the transform decreases the effective kernel-element count.
 
 Once the output-channel count exceeds one output-channel group, the array re-streams the input for a second pass.
 The number of passes is
 
 $$\mathrm{OCG\ passes} = \left\lceil \frac{C_{out}}{\mathrm{OCG}} \right\rceil .$$
 
-For a 1-by-1 fp16 convolution at a 32-by-32 spatial size, the per-layer slope shows a distinct super-linear jump in cost between an output-channel count of 192 and 256: a step from 20 microseconds to 61 microseconds per layer, a roughly threefold cost step for a 1.33-fold increase in arithmetic.
-That step is the pass count incrementing from one to two as the group cap is reached.
-A 3-by-3 convolution reaches the same threshold at fewer output channels per pass, matching the nine-fold accumulator pressure.
+For a 1-by-1 fp16 convolution at a 32-by-32 spatial size, the per-layer slope has a super-linear jump in cost between output-channel counts of 192 and 256.
+For this 1.33-fold increase in arithmetic, the cost per layer increases roughly threefold, from 20 microseconds to 61 microseconds.
+The cost step is the pass count incrementing from one to two as the group cap is reached.
+For a 3-by-3 convolution, the same threshold occurs at fewer output channels per pass, matching the nine-fold accumulator pressure.
 
 ## Winograd selection gate
 
-The eligibility gate is `CanUseWinogradMode`, a fixed conjunction of conditions that all must hold ([table](#tbl:c20-winograd-gate)).
+The eligibility gate `CanUseWinogradMode` is a fixed conjunction of conditions that must all hold ([table](#tbl:c20-winograd-gate)).
 
 | condition | meaning |
 | --- | --- |
@@ -132,28 +145,33 @@ The eligibility gate is `CanUseWinogradMode`, a fixed conjunction of conditions 
 
 Table: The conditions of the Winograd eligibility gate, each of which must hold for the mode to be considered. {#tbl:c20-winograd-gate}
 
-The axis-equals-3 plus orthogonal-axis-below-6 pair pins the supported tile set to two forms: $F(2 \times 2, 3 \times 3)$, with an output tile of 2 and an input tile of 4, and $F(4 \times 4, 3 \times 3)$, with an output tile of 4 and an input tile of 6.
-The work threshold on the term $\mathrm{OCG} \times k_H \times k_W \times k_D \times 2$ is precision-dependent: it is 32 for work-unit modes 1 and 2, 8 for a non-float kernel, and 16 for a float kernel.
-The higher float threshold is the compiler's guard against the precision cost of the $F(4 \times 4, 3 \times 3)$ transform, since the float convolution must clear a larger work bar before the transform is taken.
-No accumulator widening is tied to Winograd; the precision safety comes from the eligibility and threshold gating instead.
+The axis-equals-3 and orthogonal-axis-below-6 conditions restrict the supported tile set to two forms.
+The form $F(2 \times 2, 3 \times 3)$ has an output tile of 2 and an input tile of 4, and the form $F(4 \times 4, 3 \times 3)$ has an output tile of 4 and an input tile of 6.
+The work threshold on the term $\mathrm{OCG} \times k_H \times k_W \times k_D \times 2$ depends on precision.
+The threshold is 32 for work-unit modes 1 and 2, 8 for a non-float kernel, and 16 for a float kernel.
+The compiler uses the higher float threshold as a guard against the precision cost of the $F(4 \times 4, 3 \times 3)$ transform, since the float convolution must clear a larger work threshold before the transform is taken.
+No accumulator widening is tied to Winograd.
+Instead, the eligibility and threshold gating provide the precision safety.
 
-Eligibility is not selection.
-Even when the gate passes, Winograd is taken only when it beats both direct convolution and the accumulator-double-buffering path, decided by a cost-model comparison that reads the same accumulator and lane-width accessors.
-Winograd is rejected when the convolution uses unicast, when the weight is sparse (sparse weights keep their own datapath and skip zeros), or when double-buffering the accumulator file already saturates the array.
-The transform matrices themselves live in the engine: the compiler sets a single `winograd_mode` config field, and the input, filter, and output transforms run inside the engine datapath.
-The textbook $F(2 \times 2, 3 \times 3)$ and $F(4 \times 4, 3 \times 3)$ forms describe the behavior, but the coefficients are resident in hardware and not recoverable from the program.
+An eligible convolution is not necessarily run in Winograd mode.
+When the gate passes, Winograd is taken only when it beats both direct convolution and accumulator-double-buffering.
+The decision is made by a cost-model comparison that reads the same accumulator and lane-width accessors.
+Winograd is rejected when the convolution uses unicast, when the weight is sparse, or when double-buffering the accumulator file already saturates the array.
+Sparse weights have a separate datapath and skip zeros.
+Since the transform matrices are in the engine, the compiler sets a single `winograd_mode` config field and the input, filter, and output transforms run inside the engine datapath.
+The textbook $F(2 \times 2, 3 \times 3)$ and $F(4 \times 4, 3 \times 3)$ forms describe the behavior.
+However, the coefficients are resident in hardware and are not recoverable from the program.
 
 ## Four-core granule
 
-Output channels are the dimension the compiler splits across cores.
-`ZinMirNECoreAssignment` builds a strided round-robin map: core $k$ owns output channels $\{k, k + N, k + 2N, \ldots\}$ for a core count $N$.
-On the M1 with four cores, channel $c$ is on core
+Output channels are the dimension that the compiler splits across cores.
+`ZinMirNECoreAssignment` builds a strided round-robin map in which core $k$ owns output channels $\{k, k + N, k + 2N, \ldots\}$ for a core count $N$.
+For the four cores of the M1, channel $c$ is on core
 
 $$\mathrm{core}(c) = c \bmod 4 .$$
 
-The active-core count is not something the developer sets.
-The compiler sets it from the output-channel count and the group size, rounds it up to the next power of two, and writes it into the task descriptor.
-`GetNumNeededNEsNextPow2` sets the count ([listing](#lst:c20-core-map)).
+The developer does not set the active-core count, which is instead set by `GetNumNeededNEsNextPow2` ([listing](#lst:c20-core-map)).
+The compiler computes the count from the output-channel count and the group size and rounds it up to the next power of two before writing it into the task descriptor.
 
 ```python
 # ZinMirNECoreAssignment: strided round-robin channel-to-core map (M1: num_nes = 4)
@@ -168,9 +186,10 @@ def cores_needed(c_out, ocg, num_nes):       # num_nes = HAL[0x238] = 4 on the M
     return min(num_nes, next_pow2(ceil(c_out / ocg)))
 ```
 
-Listing: The strided round-robin channel-to-core map alongside the pass count and active-core count, both driven by the output-channel count and the group size. {#lst:c20-core-map}
+Listing: The strided round-robin channel-to-core map with the pass count and the active-core count, which are both set by the output-channel count and the group size. {#lst:c20-core-map}
 
-[Table](#tbl:c20-core-scaling) reports the measured throughput as the active-core count rises from one to four, showing near-linear integer scaling of the single-core rate.
+[Table](#tbl:c20-core-scaling) reports the measured throughput as the active-core count increases from one to four.
+The throughput scales nearly linearly, in integer multiples of the single-core rate.
 
 | output channels | cores lit | throughput, GMAC/s | ratio to one core |
 | --- | --- | --- | --- |
@@ -179,13 +198,16 @@ Listing: The strided round-robin channel-to-core map alongside the pass count an
 | 3 | 3 | 11.4 | 3.00 |
 | 4 | 4 | 15.4 | 4.05 |
 
-Table: Measured throughput as the active-core count rises from one to four. {#tbl:c20-core-scaling}
+Table: Measured throughput as the active-core count increases from one to four. {#tbl:c20-core-scaling}
 
-Driving a single 1-by-1 convolution at each output-channel count below the core count, in a dispatch loop pinned at a fixed rate by per-dispatch overhead, the sustained throughput rises in exact integer multiples of the single-core rate.
-Each added core does one more output channel's worth of multiply-accumulates in the same wall time.
-The power rail confirms the count independently: the engine draws a step of about 10 milliwatts per added core over an always-on floor of about 800 milliwatts, matching the firmware's one always-on base domain plus four independently power-gated compute sets, one per core.
+We drive a single 1-by-1 convolution at each output-channel count below the core count, in a dispatch loop that per-dispatch overhead pins at a fixed rate.
+The sustained throughput increases in exact integer multiples of the single-core rate.
+Each added core performs the multiply-accumulates of one more output channel in the same wall time.
+The power rail confirms the count independently.
+The engine draws a step of about 10 milliwatts per added core over an always-on floor of about 800 milliwatts.
+This draw matches the firmware, which has one always-on base domain and four independently power-gated compute sets with one set per core.
 
-A live capture of the compiler during a real M1 compile pins the geometry it costs against ([table](#tbl:c20-live-geometry)).
+A live capture of the compiler during a real M1 compile records the geometry that the compiler costs against ([table](#tbl:c20-live-geometry)).
 
 | quantity | live M1 value |
 | --- | --- |
@@ -197,10 +219,11 @@ A live capture of the compiler during a real M1 compile pins the geometry it cos
 
 Table: Costed-geometry constants captured live during an M1 compile, with the active-engine count and the candidate split geometries. {#tbl:c20-live-geometry}
 
-The 8 active engines the compiler costs against differ from the 16 cores the I/O registry reports for the M1: the costed geometry is 8 active engines on 1 cluster, a model-internal figure rather than the registry core count or the four physical compute sets that the power rail confirms above.
-The model also sets a 64-unit kernel-memory budget that weight residency must fit under, and a 44-cycle fixed per-layer overhead that is added to every layer's execute cycles.
+The compiler costs against 8 active engines, whereas the I/O registry reports 16 cores for the M1.
+The costed geometry of 8 active engines on 1 cluster is internal to the model and is neither the registry core count nor the four physical compute sets that the power rail confirms above.
+The model also sets a 64-unit kernel-memory budget that weight residency must fit under and a 44-cycle fixed per-layer overhead that is added to the execute cycles of every layer.
 
-The full datapath reads top to bottom from the output-channel groups down through the four cores to each core's accumulator and its radix-4 reduction, as [figure](#fig:c20-datapath) draws it.
+[Figure](#fig:c20-datapath) shows the full datapath from top to bottom, from the output-channel groups through the four cores to the accumulator of each core and its radix-4 reduction.
 
 ```mermaid
 %% caption: The multiply-accumulate datapath, with output-channel groups tiled across four cores, each core holding a wide accumulator fed by a radix-4 reduction tree. {#fig:c20-datapath}
@@ -223,28 +246,33 @@ flowchart TB
 ## Roofline from the geometry
 
 Peak fp16 throughput is the product of the core count, lane width, and clock.
-Writing the lane width as output channels per cycle, the peak rate of multiply-accumulate operations is
+For a lane width written as output channels per cycle, the peak rate of multiply-accumulate operations is
 
 $$P_{\mathrm{MAC}} = \mathrm{cores} \times \mathrm{lanes} \times f,$$
 
 and the floating-point rate is twice that, since one multiply-accumulate is two floating-point operations.
-On the M1 the best fp16 mode is four cores times four output channels per cycle, and the int8 fast path doubles the lane width to eight.
-The measured all-four-cores-saturated rate for a large 1-by-1 convolution is about 3.48 trillion multiply-accumulates per second, about 7 fp16 TFLOP/s at the engine output: above the 4.8 fp16 TFLOP/s large-matmul saturating ceiling of chapter 9, because this convolution stays under the 2 MB working-set threshold and remains compute-bound, and below the overhead-subtracted roofline anchor of 12 fp16 TFLOP/s.
-The full-saturation power at that rate is about 4.7 watts, which is on the convolution power anchor and within 0.3 watts of the 4.4-watt large-matrix-multiply anchor, so the rail readings are calibrated.
+For the M1, the best fp16 mode is four cores times four output channels per cycle.
+The int8 fast path doubles the lane width to eight.
+For a large 1-by-1 convolution with all four cores saturated, the measured rate is about 3.48 trillion multiply-accumulates per second, or about 7 fp16 TFLOP/s at the engine output.
+This rate is above the 4.8 fp16 TFLOP/s large-matmul saturating ceiling of chapter 9 because the convolution stays under the 2 MB working-set threshold and remains compute-bound.
+The rate is below the overhead-subtracted roofline anchor of 12 fp16 TFLOP/s.
+At that rate, the full-saturation power of about 4.7 watts is on the convolution power anchor and within 0.3 watts of the 4.4-watt large-matrix-multiply anchor, so the rail readings are calibrated.
 
-The frontend does not reach that doubled lane.
-The int8 compile flag quantizes the weights and leaves the multiply-accumulate in fp16, so it halves the streamed weight bytes and leaves the eight-channel int8 compute path unused.
+The frontend does not use that doubled lane width.
+The int8 compile flag quantizes the weights and leaves the multiply-accumulate in fp16.
+Thus, the flag halves the streamed weight bytes and the eight-channel int8 compute path is unused.
 A 3-by-3 convolution at 256 input and output channels and a square matmul both run within a few percent of fp16.
-The int8 path reaches about 1.5 times faster only where the weight is large enough to stream from main memory, near a 4096-by-4096 weight at a batch of 256 or more.
+The int8 path is about 1.5 times faster only where the weight is large enough to stream from main memory, which occurs near a 4096-by-4096 weight at a batch of 256 or more.
 
-The working-set cap closes the roofline at the memory edge.
+The working-set cap bounds the roofline at the memory edge.
 The largest single operand that stays on chip is 2 MB.
-Past that, the operand is tiled and streamed from main memory, which adds traffic and moves the workload onto the bandwidth side of the roofline.
+A larger operand is tiled and streamed from main memory, which adds traffic and moves the workload onto the bandwidth side of the roofline.
 
 ## Task descriptor that holds the geometry
 
-The compiler reaches the array through a per-partition task descriptor, a flat register image organized into seven register groups, and serializes each group into the address-value pairs the firmware writes.
-On the M1 the descriptor is the version-10 layout, one of fourteen versioned descriptor structs the compiler builds, selected by chip family.
+The compiler accesses the array through a per-partition task descriptor, which is a flat register image organized into seven register groups.
+Each group is serialized into the address-value pairs that the firmware writes.
+For the M1, the descriptor has the version-10 layout, which is one of fourteen versioned descriptor structs that the compiler builds and selects by chip family.
 [Table](#tbl:c20-descriptor-groups) lists the seven register groups of that layout.
 
 | group | register count | address base | contents |
@@ -259,12 +287,15 @@ On the M1 the descriptor is the version-10 layout, one of fourteen versioned des
 
 Table: The seven register groups of the version-10 task descriptor, each with its register count, address base, and contents. {#tbl:c20-descriptor-groups}
 
-The dimension group encodes the per-axis caps directly in its field widths.
-Input width, height, and depth are 15-bit fields masked `0x7fff`, while the channel fields are 17-bit, masked `0x1ffff`, so a channel axis reaches 131071 where a spatial axis stops at 32767.
-The output-channel-group size is a 3-bit field, and the active-core count is the `ActiveNE` field, a 3-bit value that records how many cores the task runs on, set from the shape by `GetNumNeededNEsNextPow2`.
+The field widths of the dimension group encode the per-axis caps directly.
+Input width, height, and depth are 15-bit fields masked `0x7fff`, whereas the channel fields are 17-bit fields masked `0x1ffff`.
+Thus, the maximum of a channel axis is 131071 and the maximum of a spatial axis is 32767.
+The output-channel-group size is a 3-bit field.
+The active-core count is the 3-bit `ActiveNE` field, which records how many cores the task runs on and is set from the shape by `GetNumNeededNEsNextPow2`.
 
-A fused convolution folds its per-channel affine and its activation into four separate kernel-coefficient streams, each a distinct sub-buffer with its own base offset and a relocation slot the loader patches at load.
-Each of the four streams has its own relocation register ([table](#tbl:c20-coeff-streams)).
+A fused convolution folds its per-channel affine and its activation into four separate kernel-coefficient streams.
+Each stream is a distinct sub-buffer with a separate base offset and a relocation slot that the loader patches at load.
+Each of the four streams has a relocation register ([table](#tbl:c20-coeff-streams)).
 
 | stream | relocation register | role |
 | --- | --- | --- |
@@ -273,15 +304,21 @@ Each of the four streams has its own relocation register ([table](#tbl:c20-coeff
 | palette lookup | `0x155c` | the palettized-weight lookup table |
 | activation lookup | `0x1560` | the 33-segment piecewise-linear activation table |
 
-Table: The four kernel-coefficient streams a fused convolution emits, each with the relocation register the loader patches and the role it holds. {#tbl:c20-coeff-streams}
+Table: The four kernel-coefficient streams that a fused convolution emits, each with the relocation register that the loader patches and the role of the stream. {#tbl:c20-coeff-streams}
 
-A convolution with batch normalization and a following activation thus stays one operation: the scale and bias fold into the post-scale and bias streams, the activation runs as the activation-lookup stream, and one fused operation streams all four coefficient banks alongside its weights.
+Thus, a convolution with batch normalization and a following activation remains one operation.
+The scale and bias fold into the post-scale and bias streams, whereas the activation runs as the activation-lookup stream.
+One fused operation streams all four coefficient banks alongside its weights.
 
 ## Cross-source corroboration
 
-The accumulator and output-channel-group geometry decoded in this chapter from the compiler is independently described in Apple's neural-engine patents, analyzed in Maynard Handley's AArch64-Explore vol. 7 (ANE).
-The patents describe a 256-by-8-by-32-byte accumulator with eight storage channels per multiply-accumulator, splittable into two four-channel halves, with a per-pass channel interleave; this matches the eight-deep accumulator file, the demand-four double-buffering, and the output-channel-group tiling derived here.
-The patents' rasterizer loop manager is the kernel-rasterizer unit, and their account of descriptors held in a configuration queue and switched in order is the register-write task descriptor of chapter 23.
-The two derivations are independent: one read from the shipped compiler and the live engine, the other from the patent record.
+Apple's neural-engine patents, analyzed in Maynard Handley's AArch64-Explore vol. 7 (ANE), independently describe the accumulator and output-channel-group geometry that this chapter decodes from the compiler.
+The patents describe a 256-by-8-by-32-byte accumulator with eight storage channels per multiply-accumulator, splittable into two four-channel halves, with a per-pass channel interleave.
+This description matches the eight-deep accumulator file, the demand-four double-buffering, and the output-channel-group tiling derived here.
+The rasterizer loop manager of the patents is the kernel-rasterizer unit.
+Their account of descriptors held in a configuration queue and switched in order is the register-write task descriptor of chapter 23.
+The two derivations are independent, since one is read from the shipped compiler and the live engine and the other from the patent record.
 
-The patents describe a configurable design spanning many parts, so the absolute counts there (a 256-wide multiply-accumulator array, an eight-core organization) are family ceilings rather than M1 figures; the per-chip core count read from the hardware-abstraction table, four on the M1, is the value that holds for a given part.
+The patents describe a configurable design that spans many parts.
+Thus, the absolute counts there, a 256-wide multiply-accumulator array and an eight-core organization, are family ceilings and not M1 figures.
+The per-chip core count read from the hardware-abstraction table, four for the M1, is the value that holds for a given part.

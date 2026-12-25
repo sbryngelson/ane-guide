@@ -10,6 +10,16 @@ The revisions below are listed newest first; the ones promoted to an arXiv versi
 
 Each entry separates additions and corrections to the text from changes in the evidentiary status of a claim, since a claim moving from predicted or decompile-derived to measured is the change a returning reader most needs to see.
 
+## Unreleased
+
+- Added chapter 37, which builds a complete program for one convolution on the M1 family without the compiler. It gives the container layout, the 16-bank weight packing, the register program of the text section, the execution-time byte in the program header, and the kernel-name hash.
+- Added chapter 38, which covers the same program on the M5 Pro and the register programs of operations other than a convolution.
+- Corrected the task-descriptor version of the M1 in chapter 23 from `ZinAneTdHw_v10` to `ZinAneTdHw_v7`. The field listing, register-group table and relocation map of that chapter were recorded under version 10 and are marked as not established for version 7.
+- Corrected chapter 35: the number in `ZinAneTd<Nu>` is an internal architecture value that the compiler looks up from the container subtype, and is not the chip generation. The M5 Pro uses architecture value 19, with the patch width at `desc+0x248`, and not value 20. The chapter now gives the dispatch chain and the 21-entry subtype-to-architecture table.
+- Added the hardware-abstraction values read from the running compiler on the M1 Pro and the M5 Pro to chapter 24, a paragraph on the three numbers of a target to chapter 34, seven glossary entries, a table of open compiler items, and a provenance entry for the new results.
+- Editorial pass over chapters 1 to 4, 7, 9 to 26, 31, 33 to 36, the introduction, the appendices and the back matter. Chained clauses were split into single-clause sentences, and clause-joining colons and semicolons, trailing appositives and figurative verbs were removed. Table rows, listings, figures, numbers and identifiers are unchanged outside the corrections above.
+- Evidence: the architecture value of the M1 family is now measured, from a capture of the running serializer, and the M5 Pro container subtype is measured. The M5 Pro architecture value follows from that subtype and the decompile-derived table.
+
 ## v3 (October 14, 2026)
 
 - Promoted to arXiv:2606.22283 v2.

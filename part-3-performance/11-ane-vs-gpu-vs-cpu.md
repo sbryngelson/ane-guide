@@ -1,51 +1,61 @@
 # 11. ANE, GPU, and CPU
 
 > The engine leads on convolution, vision, short-sequence attention, and mid-size matrix multiply.
-> A sixteen-deep convolution stack runs about 4.2 times faster than on the GPU, at about 13 times the energy efficiency on the M5.
+> For a sixteen-deep convolution stack on the M5, the engine runs about 4.2 times faster than the GPU and at about 13 times the energy efficiency.
 > The GPU is about 2.8 times faster on large square matrix multiply, long-sequence attention, and bandwidth-bound decode.
-> The CPU is fastest on the trivial operations that fall below the 0.23 ms dispatch floor.
-> Serving moves the line: the GPU overtakes the engine on a batched encoder block near a batch of 23 and on self-attention near a batch of 6.
+> The CPU is fastest on the trivial operations that are below the 0.23 ms dispatch floor.
+> In serving, the GPU overtakes the engine on a batched encoder block near a batch of 23 and on self-attention near a batch of 6.
 
-A workload on an Apple system on chip has no single fastest processor.
-It has three candidates, and the right one depends on the form of the work.
-This chapter maps which of the engine, GPU, and CPU leads on which class of work, on raw speed and on energy per result, from a single harness across sixteen workload classes on the same silicon.
-The map is two-dimensional: a processor can lead on latency, on energy, on both, or on neither.
+No single processor of an Apple system on chip is fastest for every workload.
+The fastest of the engine, GPU, and CPU depends on the form of the work.
+This chapter identifies which of the three leads on each class of work, in raw speed and in energy per result.
+We measure sixteen workload classes with a single harness on the same silicon.
+The comparison is two-dimensional, since a processor can lead on latency, on energy, on both, or on neither.
 
 ## Where the engine leads
 
 The engine is faster and more efficient on convolution, convolution stacks, stencil-like fixed-iteration numerics, short-sequence attention, and mid-size matrix multiply.
-The convolution stack leads the set: a sixteen-deep stack of 3x3 convolutions at 256 channels runs about 4.2 times faster than the GPU and at about 13 times its energy efficiency on the M5 generation.
-On the M1 generation it runs about 2 times faster and at 14.5 times the GPU's efficiency, the widest power gap in the set.
-A five-point stencil iterated thirty-two times as one fused graph runs about 10 times faster and at about 49 times the GPU's efficiency on the M5, because the fixed-iteration graph amortizes the per-dispatch floor across every step.
-Short-sequence attention, a transformer block at sequence length 197, is fastest, most efficient, and most accurate in fp16 on the engine.
+The convolution stack leads the set.
+For the M5 generation, a sixteen-deep stack of 3x3 convolutions at 256 channels runs about 4.2 times faster than the GPU and at about 13 times its energy efficiency.
+The same stack on the M1 generation runs about 2 times faster and has the widest power gap in the set at 14.5 times the GPU's efficiency.
+A five-point stencil iterated thirty-two times as one fused graph runs about 10 times faster and at about 49 times the GPU's efficiency on the M5.
+This is because the fixed-iteration graph amortizes the per-dispatch floor across every step.
+For short-sequence attention, tested as a transformer block at sequence length 197, the engine is fastest, most efficient, and most accurate in fp16.
 
-The real models track the primitives: a ResNet-18 forward runs about 6.1 times faster than the GPU reference and at about 11 times the energy efficiency per inference, and a twelve-layer encoder forward about 1.5 times faster and at about 18 times the energy efficiency per inference.
+The real models follow the primitives.
+A ResNet-18 forward runs about 6.1 times faster than the GPU reference and at about 11 times the energy efficiency per inference.
+The corresponding ratios for a twelve-layer encoder forward are about 1.5 times and about 18 times.
 A single-sentence encoder runs about 4.4 times faster.
 The energy advantage is wider than the speed advantage and persists where the speed advantage does not.
-On the M1 the engine draws 4.4 W on a large compute-bound matrix multiply where the GPU draws 32.5 W, a 4.0 times efficiency edge even where the GPU is about 2 times faster.
+For a large compute-bound matrix multiply on the M1, the engine draws 4.4 W and the GPU draws 32.5 W.
+The engine thus has a 4.0 times efficiency advantage on this workload even though the GPU is about 2 times faster.
 
 ## Where the GPU leads
 
-Large square matrix multiply, long-sequence attention, and bandwidth-bound autoregressive decode all run faster on the GPU.
-A 256 by 4096 by 4096 matrix multiply runs about 2.8 times faster on the GPU than on the engine, and the gap grows to 3.0 times at saturation, about 30.9 fp16 TFLOP/s against the engine's 10.2 TFLOP/s peak.
-The engine's single fused matrix multiply stalls on weight streaming once a square operand passes its on-chip working set near N of 2048.
-Long-sequence attention shifts to the GPU as the sequence grows: at sequence length 512 the GPU is about 2.1 times faster, though the engine keeps a 1.8 times energy edge.
+The GPU is faster on large square matrix multiply, long-sequence attention, and bandwidth-bound autoregressive decode.
+A 256 by 4096 by 4096 matrix multiply runs about 2.8 times faster on the GPU than on the engine.
+The gap grows to 3.0 times at saturation, where the GPU runs at about 30.9 fp16 TFLOP/s and the engine at its 10.2 TFLOP/s peak.
+The single fused matrix multiply of the engine stalls on weight streaming once a square operand exceeds the on-chip working set near N of 2048.
+Attention favors the GPU as the sequence length increases.
+For sequence length 512, the GPU is about 2.1 times faster, though the engine keeps a 1.8 times energy advantage.
 
-On very large reductions the GPU also leads on fp16 accuracy.
-On the large square matrix multiply the GPU keeps an fp16 relative error of $3.6 \times 10^{-4}$ flat across size, while the engine's error grows with the contraction dimension, from $1.2 \times 10^{-2}$ at N of 2048 to $6.2 \times 10^{-2}$ at N of 8192.
-That workload is thus disfavored on the engine on both axes.
+The GPU also leads on fp16 accuracy for very large reductions.
+For the large square matrix multiply, the fp16 relative error of the GPU is $3.6 \times 10^{-4}$ and is flat across size.
+The engine's error grows with the contraction dimension, from $1.2 \times 10^{-2}$ at N of 2048 to $6.2 \times 10^{-2}$ at N of 8192.
+Thus, that workload is disfavored on the engine on both axes.
 
 ## Where the CPU leads
 
-The CPU is the better choice for the trivial cases, where call overhead decides the result.
-On the floor matrix multiply, 64 by 256 by 256, the CPU completes in about 0.026 ms, below the per-dispatch floor of either accelerator.
-The engine pays a fixed per-eval overhead of about 0.23 ms on the M1, so any single small operation is overhead-bound and cheaper on the CPU.
-On any larger class the CPU is not competitive, reaching about 1.9 fp32 TFLOP/s on a saturated matrix multiply.
+The CPU is the better choice for the trivial cases, where call overhead determines the result.
+For the floor matrix multiply of 64 by 256 by 256, the CPU time of about 0.026 ms is below the per-dispatch floor of either accelerator.
+Since the engine has a fixed per-eval overhead of about 0.23 ms on the M1, any single small operation is overhead-bound and cheaper on the CPU.
+The CPU is not competitive on any larger class and runs at about 1.9 fp32 TFLOP/s on a saturated matrix multiply.
 
 ## M1 per-class measurement
 
-The verdicts above are taken from one harness across sixteen workload classes, and the M1 rows make the per-class split concrete.
-The engine leads on energy on every class but the dispatch-bound floor, and it is fastest on the convolution-heavy and mid-bandwidth classes ([table](#tbl:c11-m1class)).
+The verdicts above are taken from one harness across sixteen workload classes.
+The M1 rows of this harness show the per-class split ([table](#tbl:c11-m1class)).
+For these rows, the engine leads on energy on every class except the dispatch-bound floor and is fastest on the convolution-heavy and mid-bandwidth classes.
 
 | Workload | Engine GFLOP/s | Engine GFLOP/s/W | GPU GFLOP/s | GPU GFLOP/s/W | Engine efficiency advantage |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -57,17 +67,20 @@ The engine leads on energy on every class but the dispatch-bound floor, and it i
 | Attention ViT (S=197) | 1711 | 370 | 1831 | 187 | 2.0x |
 | Attention long sequence (S=512) | 1775 | 544 | 3768 | 217 | 2.5x |
 
-Table: The M1 per-class speed and efficiency comparison, engine versus GPU, idle-subtracted package power. {#tbl:c11-m1class}
+Table: Speed and efficiency of the engine and the GPU per workload class on the M1, from idle-subtracted package power. {#tbl:c11-m1class}
 
-fp16 accuracy tracks the same boundary the M5 shows: the engine matches or beats GPU fp16 where the arithmetic is well-conditioned and degrades on the large-K reduction, reaching $2.7 \times 10^{-2}$ relative error at K of 4096.
+The fp16 accuracy of the M1 follows the same boundary as that of the M5.
+The engine matches or beats GPU fp16 where the arithmetic is well-conditioned.
+The engine accuracy degrades on the large-K reduction, for which the relative error is $2.7 \times 10^{-2}$ at K of 4096.
 
 ## Dispatch floor and conv throughput
 
-A single small operation is overhead-bound on the engine: it costs about 0.23 milliseconds regardless of the operation or its size.
-A relu, sigmoid, average pool, and small convolution are all between 0.24 and 0.26 milliseconds, with a 64-element linear at 0.23 milliseconds.
-That floor is host dispatch and operand transfer, not engine compute, so it sets a latency a small operation cannot beat.
+A single small operation is overhead-bound on the engine and takes about 0.23 milliseconds regardless of the operation or its size.
+A relu, sigmoid, average pool, and small convolution each take between 0.24 and 0.26 milliseconds, while a 64-element linear takes 0.23 milliseconds.
+Since this dispatch floor is host dispatch and operand transfer instead of engine compute, the latency of a small operation cannot be lower than the floor.
 
-A convolution amortizes the floor as its spatial size grows, and its throughput climbs roughly twenty-fold from the floor to the saturated shape ([table](#tbl:c11-convramp)).
+A convolution amortizes the floor as its spatial size increases.
+The convolution throughput increases roughly twenty-fold from the floor to the saturated shape ([table](#tbl:c11-convramp)).
 
 | Spatial size | Latency | GFLOP/s |
 | --- | ---: | ---: |
@@ -77,20 +90,24 @@ A convolution amortizes the floor as its spatial size grows, and its throughput 
 | 128x128 | 1.062 ms | 1102 |
 | 256x256 | 3.814 ms | 1247 |
 
-Table: A 3x3 convolution at 64 channels on the M1, throughput climbing as spatial size amortizes the dispatch floor. {#tbl:c11-convramp}
+Table: Latency and throughput of a 3x3 convolution at 64 channels on the M1 as spatial size amortizes the dispatch floor. {#tbl:c11-convramp}
 
-Raising channels rather than spatial size reaches the higher M1 end-to-end conv peak, about 2212 GFLOP/s at 256 channels.
-A matrix multiply with a single output row stays overhead-bound regardless of inner size, reaching only about 5.9 GFLOP/s at an inner dimension of 1024, which is why a decode-shaped projection does not supply the array.
+Increasing the channel count instead of the spatial size gives the higher M1 end-to-end conv peak of about 2212 GFLOP/s at 256 channels.
+A matrix multiply with a single output row stays overhead-bound regardless of inner size and runs at about 5.9 GFLOP/s for an inner dimension of 1024.
+As a result, a decode-shaped projection does not supply the array.
 
 ## Batch threshold for serving
 
-The single-stream map is the device choice for one request, but serving batches requests, and the choice moves with batch size.
-On a true-batched encoder block the GPU overtakes the engine on throughput near a batch of 23, and on a self-attention block near a batch of 6, as the GPU scales with batch while the engine saturates near a batch of 1.
-The energy crossover is at a larger batch than the throughput crossover, and on three of four serving workloads it never appears.
-Vision convolution serving never crosses on either axis, leading throughput by 3.6 to 5.7 times and energy by 6 to 10 times at every batch from 1 to 256.
-Only bare large-batch matrix multiply converges, to an energy tie by a batch of 16.
+The single-stream results give the processor choice for one request.
+However, serving batches requests, and the choice changes with batch size.
+The GPU scales with batch, while the engine saturates near a batch of 1.
+Thus, the GPU overtakes the engine on throughput near a batch of 23 for a true-batched encoder block and near a batch of 6 for a self-attention block.
+The energy crossover is at a larger batch than the throughput crossover and never appears for three of four serving workloads.
+Vision convolution serving never crosses on either axis.
+For this workload, the engine leads throughput by 3.6 to 5.7 times and energy by 6 to 10 times at every batch from 1 to 256.
+Only bare large-batch matrix multiply converges to an energy tie by a batch of 16.
 
-[Table](#tbl:c11-serving) collects the per-workload serving crossovers.
+[Table](#tbl:c11-serving) lists the serving crossovers per workload.
 
 | Serving workload | Throughput crossover to GPU | Energy crossover to GPU |
 | --- | --- | --- |
@@ -99,11 +116,11 @@ Only bare large-batch matrix multiply converges, to an energy tie by a batch of 
 | Vision convolution | none; engine leads 3.6 to 5.7x | none; engine leads 6 to 10x |
 | Large-batch matrix multiply | GPU regime throughout | energy tie near batch 16 |
 
-Table: The batch at which the GPU overtakes the engine for each serving workload, on throughput and on energy. {#tbl:c11-serving}
+Table: Batch at which the GPU overtakes the engine for each serving workload, in throughput and in energy. {#tbl:c11-serving}
 
 ## Verdict table
 
-Taken together, the verdicts above route a workload to one of the three processors ([figure](#fig:c11-verdict)).
+The verdicts above assign each workload to one of the three processors ([figure](#fig:c11-verdict)).
 
 ```mermaid
 %% caption: Which processor suits which workload. {#fig:c11-verdict}
@@ -117,7 +134,8 @@ flowchart TD
     style CPU fill:#e7ebef,stroke:#5b6b7b
 ```
 
-The per-class verdicts collapse into one table ([table](#tbl:c11-verdict)), which pairs each class with its fastest processor, its most efficient one on energy per result, and the headline figure behind the verdict.
+[Table](#tbl:c11-verdict) summarizes the per-class verdicts.
+Each class is paired with its fastest processor, its most efficient processor in energy per result, and a standout number behind the verdict.
 
 | Workload | Fastest | Most efficient | Standout number |
 | --- | --- | --- | --- |
@@ -130,12 +148,12 @@ The per-class verdicts collapse into one table ([table](#tbl:c11-verdict)), whic
 | Autoregressive decode | GPU | GPU | Bandwidth-bound, the GPU's throughput regime |
 | Tiny operations | CPU | CPU | Floor matrix multiply 64 by 256 by 256 in about 0.026 ms, below the per-eval floor of about 0.23 ms on M1 |
 
-Table: The fastest and most efficient device among engine, GPU, and CPU for each workload class, with a standout figure. {#tbl:c11-verdict}
+Table: Fastest and most efficient processor among the engine, GPU, and CPU for each workload class, with a standout number. {#tbl:c11-verdict}
 
 ## Picking the processor for a workload
 
-The device choice is the workload's regime read against the thresholds above.
-Estimate the layer, then route it: compute-bound and resident to the engine, large-square or long-sequence to the GPU, below the floor to the CPU.
+The processor choice follows from the regime of the workload and the thresholds above.
+After the layer is estimated, compute-bound and resident work is routed to the engine, large-square or long-sequence work to the GPU, and work below the floor to the CPU.
 
 ```python
 # Pick the processor for a workload from its regime, before choosing a device.

@@ -1,27 +1,30 @@
 # 10. Power and efficiency
 
-> The engine draws less power than the GPU on every workload class measured, including the ones where the GPU is faster.
-> On the M1 it delivers 2 to 14 times the GPU energy efficiency.
-> The advantage holds across the M1, M2, and M5, so it is a property of the fixed-function fp16 datapath, not of one chip.
+> For every workload class measured, the engine draws less power than the GPU, including the classes for which the GPU is faster.
+> For the M1, the engine has 2 to 14 times the energy efficiency of the GPU.
+> Since the advantage holds across the M1, M2, and M5, it is a property of the fixed-function fp16 datapath and not of one chip.
 
-That 2 to 14 times envelope is throughput per watt of idle-subtracted total-package power.
-A stack of sixteen 3x3 convolutions sets the high mark: the engine reaches 2063 GFLOP/s per watt against the GPU's 142, a 14.5 times efficiency advantage, while also running about 2 times faster.
-The M5 has the same shape at 2289 GFLOP/s per watt on the engine against 175 on the GPU, a 13 times advantage.
+The 2 to 14 times envelope is a ratio of throughput per watt, where the power is the idle-subtracted total-package power.
+The upper end of the envelope is set by a stack of sixteen 3x3 convolutions.
+For this stack on the M1, the engine runs at 2063 GFLOP/s per watt and the GPU at 142.
+The engine is thus 14.5 times as efficient as the GPU while also running about 2 times faster.
+For the same stack on the M5, the engine runs at 2289 GFLOP/s per watt and the GPU at 175, so the engine is 13 times as efficient.
 
-The efficiency lead survives even where the engine loses on latency.
-On a large square matrix multiply with inner dimension 4096 the M1 GPU is about 2 times faster in raw throughput, yet the engine still leads on energy.
-It computes that workload at 4.4 watts where the GPU draws 32.5 watts, a 4.0 times efficiency edge.
-The engine's draw stays in the single digits of watts across these classes; the GPU climbs into the tens.
+The engine remains the more efficient device for workloads on which it is slower than the GPU.
+For a large square matrix multiply with inner dimension 4096, the M1 GPU is about 2 times faster in raw throughput.
+However, the engine computes that workload at 4.4 watts and the GPU at 32.5 watts, which makes the engine 4.0 times as efficient.
+Across these classes, the engine draws single-digit watts and the GPU draws tens of watts.
 
 ## Watt-complete map
 
-The map covers the workload classes a perception or encoder deployment is built from.
-Convolution appears as a single 3x3 layer and as a sixteen-deep resnet-style stack.
-There are three matrix-multiply sizes, a dispatch-bound floor, a bandwidth-bound mid size, and a compute-bound 4096 square, and two attention lengths, a short vision-transformer sequence and a longer 512 sequence.
-Layer norm, rms norm, and group norm stand in for the normalization family.
+The map covers the workload classes from which a perception or encoder deployment is built.
+Convolution is measured as a single 3x3 layer and as a sixteen-deep resnet-style stack.
+The three matrix-multiply sizes are a dispatch-bound floor, a bandwidth-bound mid size, and a compute-bound 4096 square.
+The two attention lengths are a short vision-transformer sequence and a longer 512 sequence.
+The normalization family is represented by layer norm, rms norm, and group norm.
 The scientific kernels are a discrete Fourier transform as a matrix multiply, a five-point stencil, and a fixed-iteration linear solve.
 
-Only the efficiency standouts of that set are tabulated below, with the ratio on each chip generation.
+Only the classes with notable efficiency results are tabulated below, with the ratio for each chip generation.
 
 | Workload | Engine GFLOP/s/W | GPU GFLOP/s/W | Ratio | Silicon |
 | --- | ---: | ---: | ---: | --- |
@@ -33,20 +36,26 @@ Only the efficiency standouts of that set are tabulated below, with the ratio on
 
 Table: Engine versus GPU energy efficiency across workloads and chip generations, in GFLOP/s/W or absolute watts. {#tbl:c10-headline}
 
-The large square GEMM row of [table](#tbl:c10-headline) reports absolute package power rather than throughput per watt, because the GPU is faster on that workload on raw throughput while the engine still draws fewer watts to compute it.
-The efficiency lead is largest on the convolution stack and on the fused multi-step stencil, where the engine does sustained compute at low power and the GPU spends proportionally more power to keep its units supplied.
-It narrows on the small normalization reductions, where both devices finish in well under a millisecond and the per-watt numbers are close to a tie, and again on the large 4096 square matrix multiply, which favors the GPU on speed and on fp16 accuracy though the engine keeps its lower absolute draw there.
-Only at the trivial dispatch-bound region, the 256-inner matrix multiply, does the engine lose the efficiency comparison outright, where the FLOP count is too small to matter and the lowest call overhead is the better choice.
+The large square GEMM row of [table](#tbl:c10-headline) reports absolute package power instead of throughput per watt.
+This is because the GPU has the higher raw throughput for that workload, whereas the engine draws fewer watts to compute it.
+The efficiency advantage is largest for the convolution stack and the fused multi-step stencil.
+Here, the engine sustains its compute at low power, whereas the GPU spends proportionally more power to keep its units supplied.
+The advantage is smaller for the small normalization reductions, which both devices finish in well under a millisecond with per-watt numbers close to a tie.
+The advantage is also smaller for the large 4096 square matrix multiply.
+For this workload, the GPU is better in speed and in fp16 accuracy, though the absolute draw of the engine remains lower.
+The engine is the less efficient device only in the trivial dispatch-bound region of the 256-inner matrix multiply.
+There, the FLOP count is too small to matter and the better choice is the device with the lowest call overhead.
 
 ## Two-generation result
 
-The same sixteen-class harness was run on an M1 and on an M5, with package power taken from hardware instrumentation on both.
-Both silicons return the same verdict: the engine is the efficiency device on every substantial workload class.
-On the convolution stack the advantage holds at 14.5 times and 13 times across the generation gap.
-A third run on the M2, an A14 part, fills the middle and reproduces the same shape, with the convolution stack at 2234.6 GFLOP/s per watt on the engine against 172.8 on the GPU, a 12.9 times advantage.
-The engine rail never exceeds about 6 watts where the GPU pulls 13 to 21 watts on the same classes.
+We run the same sixteen-class harness on an M1 and on an M5 and take the package power from hardware instrumentation on both.
+For both chips, the engine is the more efficient device for every substantial workload class.
+For the convolution stack, the engine is 14.5 times as efficient as the GPU on the M1 and 13 times as efficient on the M5.
+A third run on the M2, an A14 part, is between these two generations and has the same pattern.
+For the convolution stack on the M2, the engine runs at 2234.6 GFLOP/s per watt and the GPU at 172.8, so the engine is 12.9 times as efficient.
+The engine rail never exceeds about 6 watts, whereas the GPU draws 13 to 21 watts for the same classes.
 
-The per-class efficiency rows on the M2 trace the same split the M1 and M5 maps draw ([table](#tbl:c10-m2)).
+The per-class efficiency rows for the M2 have the same split as the M1 and M5 maps ([table](#tbl:c10-m2)).
 
 | Workload | Engine GFLOP/s/W | GPU GFLOP/s/W | Energy ratio (GPU over engine) |
 | --- | ---: | ---: | ---: |
@@ -61,50 +70,69 @@ The per-class efficiency rows on the M2 trace the same split the M1 and M5 maps 
 
 Table: Per-class engine versus GPU efficiency on the M2, an A14 part, with the total-package energy ratio. {#tbl:c10-m2}
 
-The real-model rows on the M2 are the engine's widest margin: a full twelve-layer ViT-B/16 forward runs at 67.9 millijoules per inference against the GPU's 714.3, a 10.5 times energy advantage, and a ResNet-18 forward at 2.6 against 22.3 millijoules per inference, an 8.5 times advantage.
-Both also run from 1.7 to 4 times faster.
-On the M1 the engine draws under 2.3 watts at its compute roof and spends roughly 0.5 picojoules per FLOP in its fixed-function datapath.
+The widest margin of the engine on the M2 is in the real-model rows.
+For a full twelve-layer ViT-B/16 forward, the engine uses 67.9 millijoules per inference and the GPU uses 714.3, for a 10.5 times energy advantage.
+For a ResNet-18 forward, the engine uses 2.6 millijoules per inference and the GPU uses 22.3, and the energy advantage is 8.5 times.
+Both models also run 1.7 to 4 times faster on the engine.
+For the M1, the engine draws under 2.3 watts at its compute roof and uses roughly 0.5 picojoules per FLOP in its fixed-function datapath.
 
-The advantage is wider on the older M1 because that chip is more bandwidth-limited.
-The M1 streams at roughly 10 GB/s effective against the M5's roughly 57 GB/s, and the smaller memory bandwidth makes the GPU spend proportionally more power to lead on raw throughput there.
-On the M1 the engine sustains a 256-channel 3x3 convolution at 643 GFLOP/s per watt, drawing 1.78 watts, with the rail reading about zero at idle.
-The 1.78 watt figure is the canonical short-run draw for this workload, and a longer 176 second run of the same convolution in chapter 31 settles slightly lower at about 1.66 watts.
-The two figures are thus the same workload measured over different durations rather than a disagreement.
+The advantage is larger for the older M1 because that chip is more bandwidth-limited.
+The effective stream rate is roughly 10 GB/s for the M1 and roughly 57 GB/s for the M5.
+Due to the smaller memory bandwidth, the M1 GPU spends proportionally more power to lead on raw throughput.
+For a sustained 256-channel 3x3 convolution on the M1, the engine runs at 643 GFLOP/s per watt and draws 1.78 watts, whereas the rail reads about zero at idle.
+The 1.78 watt figure is the canonical short-run draw for this workload.
+A longer 176 second run of the same convolution in chapter 31 settles slightly lower at about 1.66 watts.
+Thus, the two figures do not disagree and are the same workload measured over different durations.
 
 ## Rail-off idle floor
 
-The engine reads about zero milliwatts at idle, and that figure is a property of the power-state machine, not a measurement artifact.
-The firmware keeps the engine in a fully gated state, `ANE_POWER_STATE_ALL_OFF`, with every domain off, until a job arrives.
-Power-up is lazy and job-triggered: the engine is at `ALL_OFF` and brings up its base domain only on the first call, transitioning through `ANE_POWER_STATE_BASE_PS_ON_WAIT` before it gates in the compute sets.
-There is no clock-gated but powered idle floor; the idle state is rail-off.
+The engine reads about zero milliwatts at idle, and this reading is a property of the power-state machine and not a measurement artifact.
+Until a job arrives, the firmware keeps the engine in the fully gated state `ANE_POWER_STATE_ALL_OFF`, in which every domain is off.
+Since power-up is lazy and job-triggered, the engine is at `ALL_OFF` and brings up its base domain only on the first call.
+The engine transitions through `ANE_POWER_STATE_BASE_PS_ON_WAIT` before the compute sets are gated in.
+The idle state is rail-off, so there is no clock-gated but powered idle floor.
 
-The M1 engine has five independently gated power domains: a base domain for the control and front-end fabric, brought up first, and four compute sets, one per ANE cluster.
-Dynamic power-gating, on by default, collapses the compute sets back toward `ALL_OFF` between jobs, so idle work pays no rail power.
-Disabling it keeps the sets powered between jobs, trading idle power for lower per-job latency.
-Thermal management and voltage are off-engine: the firmware image has no thermal, temperature, or throttle path, so those decisions are in the system-on-chip power manager.
-The rail-off idle is why the efficiency map subtracts a flat zero for the engine baseline while the GPU and CPU baselines subtract a nonzero idle draw.
+The M1 engine has five independently gated power domains.
+The base domain is for the control and front-end fabric and is brought up first.
+Each of the other four domains is the compute set of one ANE cluster.
+Dynamic power-gating is on by default and collapses the compute sets back toward `ALL_OFF` between jobs.
+As a result, no rail power is drawn while the engine is idle.
+If dynamic power-gating is disabled, the sets stay powered between jobs, which raises the idle power and lowers the per-job latency.
+Thermal management and voltage are handled outside the engine.
+The firmware image has no thermal, temperature, or throttle path, so those decisions are made in the system-on-chip power manager.
+Due to the rail-off idle, the efficiency map subtracts a flat zero for the engine baseline, whereas a nonzero idle draw is subtracted for the GPU and CPU baselines.
 
 ## Power scales with utilization
 
-The idle rail reads zero and the dispatch floor draws about 0.9 watts, and from there the draw climbs with how much of the multiply array a workload keeps active.
-A twenty-point sweep on an M1 Max, read at the root power sampler, traces the curve: a dispatch-floor matrix multiply draws about 0.9 watts, a compute-bound 1024 by 4096 fp16 matrix multiply about 4.3 watts, and the int8 form about 5.8 watts.
-That is a roughly fivefold range set by utilization alone.
-The draw is regime-dependent as well: a bandwidth-bound matrix multiply that mostly streams a large weight draws about 1.4 watts, a convolution about 1.3 watts because its lowering leaves part of the array idle, and an elementwise operation almost nothing on the engine rail.
-Efficiency peaks at the fp16 compute optimum near 2.68 trillion operations per watt, about 0.37 picojoules per FLOP, and falls to about 22 picojoules per FLOP at the dispatch floor, which is a further reason to amortize work past the floor.
-The engine exposes only the power reading and a binary on-or-off state even to the root sampler, with no frequency or voltage telemetry, so the draw is observable but the sequence of operating points behind it is not.
+The idle rail reads zero, whereas the dispatch floor draws about 0.9 watts.
+Above the floor, the draw increases with the fraction of the multiply array that a workload keeps active.
+We trace this curve with a twenty-point sweep on an M1 Max, read at the root power sampler.
+A dispatch-floor matrix multiply draws about 0.9 watts, a compute-bound 1024 by 4096 fp16 matrix multiply draws about 4.3 watts, and its int8 form draws about 5.8 watts.
+Utilization alone thus sets a roughly fivefold range of draw, though the draw also depends on the regime.
+A bandwidth-bound matrix multiply that mostly streams a large weight draws about 1.4 watts.
+A convolution draws about 1.3 watts because its lowering leaves part of the array idle.
+An elementwise operation draws almost nothing on the engine rail.
+The efficiency is highest at the fp16 compute optimum, near 2.68 trillion operations per watt or about 0.37 picojoules per FLOP.
+The cost increases to about 22 picojoules per FLOP at the dispatch floor, which is a further reason to amortize work past the floor.
+Even to the root sampler, the engine exposes only the power reading and a binary on-or-off state and provides no frequency or voltage telemetry.
+Thus, the draw is observable but the sequence of operating points behind it is not.
 
 ## Sustained load holds one clock state
 
-The efficiency figures above are warmup measurements, so they leave open whether the engine stays in its power state under minutes of continuous load.
-A compute-bound probe answers it directly: a chain of eight 1024-square fp16 matrix multiplies run as one program in a low-overhead zero-copy loop, at about 2.11 milliseconds per call, roughly ten times the dispatch floor, so the loop is compute-bound.
-Run continuously for 210 seconds and 98,092 calls on the M1, the throughput curve is flat.
-The whole-run median is 2109.6 microseconds, the start bucket reads 2153 microseconds and the end bucket 205 seconds later reads 2143.
-The per-five-second bucket medians vary by about 4 percent in a non-monotonic band that is sampling noise, not thermal decay.
-The engine rail, sampled read-only at five-second cadence, pins at about 5.5 watts for the whole run, with start, middle, and end thirds reading 5530, 5522, and 5391 milliwatts, a drift under 3 percent.
-Thermal pressure reads Nominal on every sample, and the engine never leaves its single clock state, with the steady draw set by the workload's utilization as the previous section describes.
-The M1 engine does not throttle on this workload over 3.5 minutes: it runs at one clock state and stays there.
+The efficiency figures above are warmup measurements and do not show whether the engine stays in its power state under minutes of continuous load.
+We test this with a chain of eight 1024-square fp16 matrix multiplies, run as one program in a low-overhead zero-copy loop.
+Each call takes about 2.11 milliseconds, roughly ten times the dispatch floor, so the loop is compute-bound.
+For a continuous run of 210 seconds and 98,092 calls on the M1, the throughput curve is flat.
+The whole-run median is 2109.6 microseconds.
+The start bucket reads 2153 microseconds and the end bucket, 205 seconds later, reads 2143 microseconds.
+The per-five-second bucket medians vary by about 4 percent in a non-monotonic band that is sampling noise and not thermal decay.
+The engine rail is sampled read-only at a five-second cadence and stays at about 5.5 watts for the whole run.
+The start, middle, and end thirds read 5530, 5522, and 5391 milliwatts, respectively, so the drift is under 3 percent.
+Thermal pressure reads Nominal on every sample, and the engine never leaves its single clock state.
+The steady draw is set by the utilization of the workload, as described in the previous section.
+Thus, the M1 engine does not throttle for this workload over 3.5 minutes and remains at one clock state.
 
-What moves first-call latency is at the boundaries of a burst ([table](#tbl:c10-phases)).
+The first-call latency is set at the boundaries of a burst ([table](#tbl:c10-phases)).
 
 | Phase | Behavior on the M1 |
 | --- | --- |
@@ -116,20 +144,21 @@ What moves first-call latency is at the boundaries of a burst ([table](#tbl:c10-
 Table: Sustained-load phases on the M1, with the warmup and idle re-wake costs that the flat steady state hides. {#tbl:c10-phases}
 
 The idle re-wake penalty is the consequence of the rail-off idle described above.
-Once idle crosses a few seconds the compute sets gate fully off, and the first call after the gap pays a one-time cold re-wake of tens to hundreds of milliseconds before the engine returns to its steady state on the following call.
-The cost falls on the first call of each active burst.
-Latency-sensitive code that must answer immediately after an idle gap should thus keep the engine warm with a sub-second dispatch cadence or a low-cost keep-alive call.
+Once the idle time exceeds a few seconds, the compute sets are gated fully off.
+The first call after the gap incurs a one-time cold re-wake of tens to hundreds of milliseconds before the engine returns to its steady state on the following call.
+This cost is incurred by the first call of each active burst.
+Thus, latency-sensitive code that must answer immediately after an idle gap should keep the engine warm with a sub-second dispatch cadence or a low-cost keep-alive call.
 
-The engine rail sampled directly on the M1 confirms that average power tracks utilization.
-Idle draws about 0 milliwatts.
-A sustained batch-of-512 hot loop draws about 1.48 watts.
-A single-call loop draws about 755 milliwatts, about half the hot-loop figure, because a single small call leaves the engine idle for most of the dispatch window.
+Direct samples of the engine rail on the M1 confirm that the average power follows utilization.
+The idle engine draws about 0 milliwatts, whereas a sustained batch-of-512 hot loop draws about 1.48 watts.
+A single-call loop draws about 755 milliwatts, or about half the hot-loop figure, because a single small call leaves the engine idle for most of the dispatch window.
 
 ## Compression as an energy control
 
-Streaming a weight in a narrower format cuts energy per inference even though instantaneous power stays roughly flat.
-On a bandwidth-bound 4096-inner matrix multiply on the M2, the engine draws between 2.06 and 2.59 watts across fp16, int8, int4, and sparse, with the sparse stream drawing the most watts.
-The energy per inference still falls with the narrower format, because latency falls faster than power rises ([table](#tbl:c10-formats)).
+Streaming a weight in a narrower format reduces the energy per inference, even though the instantaneous power is roughly constant.
+For a bandwidth-bound 4096-inner matrix multiply on the M2, the engine draws between 2.06 and 2.59 watts across the fp16, int8, int4, and sparse formats.
+Of these formats, the sparse stream draws the most watts.
+The energy per inference still decreases for the narrower formats because the latency decreases faster than the power increases ([table](#tbl:c10-formats)).
 
 | Weight format | Engine power | Latency | Energy per inference | Versus fp16 energy |
 | --- | ---: | ---: | ---: | ---: |
@@ -140,20 +169,25 @@ The energy per inference still falls with the narrower format, because latency f
 
 Table: Power, latency, and energy per inference across weight formats on a bandwidth-bound matrix multiply, M2. {#tbl:c10-formats}
 
-An int4 weight stream reaches the same answer at 0.41 times the fp16 energy on this part, a 2.4 times energy reduction at equal work, with no efficiency-versus-latency tradeoff to weigh: the narrower format is faster and more efficient.
+For this part, an int4 weight stream computes the same answer at 0.41 times the fp16 energy, which corresponds to a 2.4 times energy reduction at equal work.
+There is no efficiency-versus-latency tradeoff to weigh because the narrower format is both faster and more efficient.
 
 ## Where the lead comes from
 
-The fp16 datapath is why the lead holds even where the GPU is faster on latency: a narrow multiply and a fixed-function pipeline move and compute far fewer bits per result than a general-purpose vector unit.
-The engine thus spends less energy reaching the same answer wherever the math stays in its precision range.
+The efficiency advantage persists where the GPU is faster on latency because of the fp16 datapath.
+A narrow multiply and a fixed-function pipeline move and compute far fewer bits per result than a general-purpose vector unit.
+Thus, the engine uses less energy to compute the same answer wherever the math stays in its precision range.
 
 ## Reading a layer's energy off its shape
 
-A workload's efficiency follows from where the roofline locates it.
-A layer that is compute-bound on the engine spends its energy in the fixed-function multiply array, which is the regime where the engine outruns the GPU on throughput per watt by the wide margins in the map above.
-A layer pinned to the memory slope, or below the dispatch floor, spends its energy moving bytes or paying call overhead, where the efficiency lead narrows toward a tie.
+The efficiency of a workload follows from its location on the roofline.
+A layer that is compute-bound on the engine uses its energy in the fixed-function multiply array.
+In this regime, the throughput per watt of the engine exceeds that of the GPU by the wide margins in the map above.
+A layer on the memory slope, or below the dispatch floor, uses its energy to move bytes or on call overhead.
+For such a layer, the efficiency advantage decreases toward a tie.
 
-So the energy regime can be read off a shape at design time: count the work and the bytes, take the bound, and look up which region of the map the layer falls in.
+The energy regime can thus be determined from a shape at design time.
+The work and the bytes are counted, the bound is taken, and the region of the map that contains the layer is looked up.
 
 ```python
 # Estimate the energy of one layer before any hardware is in hand.
@@ -191,7 +225,8 @@ energy_per_call_amortized  = power * (max(compute_time, memory_time) + floor / n
 return regime, latency, energy_per_call_standalone, energy_per_call_amortized
 ```
 
-A layer that prints `compute` runs in the region where the convolution-stack figures hold, up to 2063 GFLOP/s per watt on the M1; a layer that prints `dispatch` or `bandwidth` falls toward the tie at the small-reduction and trivial-matmul regions.
+A layer that prints `compute` is in the region where the convolution-stack figures apply, up to 2063 GFLOP/s per watt on the M1.
+A layer that prints `dispatch` or `bandwidth` is closer to the tie of the small-reduction and trivial-matmul regions.
 
 ## Reference: engine versus GPU efficiency constants
 

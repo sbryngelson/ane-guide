@@ -1,17 +1,18 @@
 # Appendix C. Decoded reference tables
 
-> This appendix collects the decoded values cited throughout the guide into one reference.
-> They are enum tokens, struct layouts, status codes, the register-init table, command table, register map, and program-container schema.
-> Each section begins with its table, and says when only a representative excerpt of a larger decoded set is reproduced here.
+> This appendix collects the decoded values that the guide cites into one reference.
+> The values are the enum tokens, struct layouts, status codes, register-init table, command table, register map, and program-container schema.
+> Each section begins with its table and states when the table is a representative excerpt of a larger decoded set.
 
 Each section reproduces the representative and structurally important rows of a larger table.
-Where a table runs to hundreds or thousands of rows, the section reproduces an excerpt and the full set stays in the collected data behind this guide.
-Every value here is read out of an M1/H13 binary by static analysis.
+For a table of hundreds or thousands of rows, the section reproduces an excerpt.
+The full set is kept in the collected data behind this guide.
+Every value in this appendix is read from an M1/H13 binary by static analysis.
 
 ## C.1 Operation-attribute enum tokens to integer values {.unnumbered}
 
-These are the integer codes the compiler resolves attribute string tokens to.
-[Table](#tbl:apc-activation-tokens) is the front-end activation token map (`MILOpConverter::NeuronTypeFromString`, 33 entries, miss resolves to 0).
+The compiler resolves each attribute string token to an integer code.
+The front-end activation token map, `MILOpConverter::NeuronTypeFromString`, has 33 entries and resolves a miss to 0 ([table](#tbl:apc-activation-tokens)).
 
 | token | int | token | int |
 | --- | --- | --- | --- |
@@ -31,9 +32,9 @@ These are the integer codes the compiler resolves attribute string tokens to.
 | `sin` | 20 | `sign` | 19 |
 | `cos` | 21 | `sigmoid_hard` | 22 |
 
-Table: The front-end activation token names and the integer neuron codes they resolve to. {#tbl:apc-activation-tokens}
+Table: Front-end activation token names and the integer neuron code of each. {#tbl:apc-activation-tokens}
 
-The serialization dtype enum (`ANECIRDataType`, the `dtype` / `storage_type` attribute) is an 11-code space, given as [table](#tbl:apc-dtype-enum).
+The serialization data-type enum `ANECIRDataType` is the value of the `dtype` / `storage_type` attribute and has 11 codes ([table](#tbl:apc-dtype-enum)).
 
 | int | type | int | type |
 | --- | --- | --- | --- |
@@ -44,9 +45,10 @@ The serialization dtype enum (`ANECIRDataType`, the `dtype` / `storage_type` att
 | 4 | fp32 | 10 | uint64 |
 | 5 | int16 | | |
 
-Table: The serialization data-type codes and the element types they name. {#tbl:apc-dtype-enum}
+Table: Serialization data-type codes and the element type of each. {#tbl:apc-dtype-enum}
 
-The MLIR `symbolize*` enums are a length-dispatched chain of packed integer string compares, fully static, each miss resolving to 0, collected in [table](#tbl:apc-symbolize).
+Each MLIR `symbolize*` enum is resolved by a length-dispatched chain of packed integer string compares ([table](#tbl:apc-symbolize)).
+The chain is fully static and resolves a miss to 0.
 
 | attribute | token | int |
 | --- | --- | --- |
@@ -64,9 +66,9 @@ The MLIR `symbolize*` enums are a length-dispatched chain of packed integer stri
 | `arith::RoundingMode` | `to_nearest_even` / `downward` / `upward` / `toward_zero` / `to_nearest_away` | 0 / 1 / 2 / 3 / 4 |
 | collective reduction | `sum` / `max` / `min` / `prod` / `mean` | 1 / 2 / 3 / 4 / 5 |
 
-Table: The symbolized attribute tokens and the integer values each one maps to. {#tbl:apc-symbolize}
+Table: Symbolized attribute tokens and the integer value of each. {#tbl:apc-symbolize}
 
-A second class of enum is in a packed pointer table in the data segment, the internal `Zin` enums ([table](#tbl:apc-zin-enums)).
+The internal `Zin` enums are a second class of enum and are stored in a packed pointer table in the data segment ([table](#tbl:apc-zin-enums)).
 
 | enum | value to token |
 | --- | --- |
@@ -84,9 +86,9 @@ A second class of enum is in a packed pointer table in the data segment, the int
 | `ZinIrFlattenType` | 1 NCHW, 2 NHWC |
 | `ZinIrDimension` | 0 N, 1 D, 2 C, 3 H, 4 W |
 
-Table: The internal `Zin` enum value-to-token maps the lowering layer dispatches on. {#tbl:apc-zin-enums}
+Table: Value-to-token maps of the internal `Zin` enums on which the lowering layer dispatches. {#tbl:apc-zin-enums}
 
-The op-class selector is the `ZinUnitType` table of 79 entries, reproduced in full as [table](#tbl:apc-zinunittype).
+The 79-entry `ZinUnitType` table is the op-class selector and is reproduced in full as [table](#tbl:apc-zinunittype).
 
 | int | unit | int | unit | int | unit |
 | --- | --- | --- | --- | --- | --- |
@@ -120,7 +122,8 @@ The op-class selector is the `ZinUnitType` table of 79 entries, reproduced in fu
 
 Table: The complete 79-entry `ZinUnitType` op-class table and the engine unit each value selects. {#tbl:apc-zinunittype}
 
-The activation non-linear-mode space is a parallel table, `NonLinearModeToString`, 48 slots indexed directly by the lower hardware mode value, reproduced as [table](#tbl:apc-nonlinearmode).
+The activation non-linear modes are in a parallel table, `NonLinearModeToString` ([table](#tbl:apc-nonlinearmode)).
+Its 48 slots are indexed directly by the lower hardware mode value.
 
 | idx | mode | idx | mode | idx | mode |
 | --- | --- | --- | --- | --- | --- |
@@ -143,7 +146,8 @@ The activation non-linear-mode space is a parallel table, `NonLinearModeToString
 
 Table: The complete 48-slot `NonLinearModeToString` table indexed by hardware non-linear-mode value. {#tbl:apc-nonlinearmode}
 
-The micro-op opcode space (`ZinIrOpLayerOpCodeType`, 126 codes, `0x00`..`0x7d`) has the codes the task-descriptor builder dispatches on, given in full as [table](#tbl:apc-microop-opcodes).
+The task-descriptor builder dispatches on the micro-operation opcodes of `ZinIrOpLayerOpCodeType`.
+The 126 codes, `0x00`..`0x7d`, are given in full in [table](#tbl:apc-microop-opcodes).
 
 | op | dec | string | op | dec | string |
 | --- | --- | --- | --- | --- | --- |
@@ -211,14 +215,15 @@ The micro-op opcode space (`ZinIrOpLayerOpCodeType`, 126 codes, `0x00`..`0x7d`) 
 | `0x3d` | 61 | `RESIZEAS` | `0x7c` | 124 | `SPILL_FILL_DUMMY` |
 | `0x3e` | 62 | `CROP_RESIZE` | `0x7d` | 125 | `INVALID` |
 
-Table: The complete 126-entry micro-operation opcode table and the layer-kind name each value dispatches on. {#tbl:apc-microop-opcodes}
+Table: The complete 126-entry micro-operation opcode table with the layer-kind name of each value. {#tbl:apc-microop-opcodes}
 
-The opcode `0x3f` is spelled `AFFINE_TRANFORM` in the binary, a vendor source typo preserved on the wire.
+The spelling `AFFINE_TRANFORM` of opcode `0x3f` in the binary is a vendor source typo that is preserved on the wire.
 
 ## C.2 Operation-attribute schema and IOKit external-method struct layouts {.unnumbered}
 
-The attribute schema is string-keyed: the token is the wire encoding the compiler matches on, and most integer constants are not recoverable statically.
-The converter recognizes 171 literal attribute keys, of which roughly 140 are op-facing ([table](#tbl:apc-attribute-keys)).
+In the string-keyed attribute schema, the token is the wire encoding on which the compiler matches.
+Most integer constants are not recoverable statically.
+Of the 171 literal attribute keys that the converter recognizes, roughly 140 are op-facing ([table](#tbl:apc-attribute-keys)).
 
 | key | type | meaning | value encoding |
 | --- | --- | --- | --- |
@@ -233,7 +238,7 @@ The converter recognizes 171 literal attribute keys, of which roughly 140 are op
 
 Table: Representative operation-attribute keys with their value types, meanings, and wire encodings. {#tbl:apc-attribute-keys}
 
-The host-to-kernel IOKit dispatch key is the (selector, struct-size) tuple, not the selector alone ([table](#tbl:apc-iokit-selectors)).
+The host-to-kernel IOKit dispatch key is the (selector, struct-size) tuple instead of the selector alone ([table](#tbl:apc-iokit-selectors)).
 
 | sel | method | in-struct | out/scalar |
 | --- | --- | --- | --- |
@@ -248,9 +253,9 @@ The host-to-kernel IOKit dispatch key is the (selector, struct-size) tuple, not 
 | 21 | `ANE_ProgramInputsReady` | 3104 | 0 |
 | 22 | `ANE_MemoryMapRequest` | 2080 + 1 scalar | 1 scalar |
 
-Table: The IOKit control-client selectors with their method names and decoded input and output struct sizes. {#tbl:apc-iokit-selectors}
+Table: IOKit control-client selectors with their method names and decoded input and output struct sizes. {#tbl:apc-iokit-selectors}
 
-The `ANEDeviceOpen` shared in/out buffer (104 bytes, selector 0) decodes by byte offset as [table](#tbl:apc-anedeviceopen).
+The 104-byte shared in/out buffer of `ANEDeviceOpen`, selector 0, is decoded by byte offset in [table](#tbl:apc-anedeviceopen).
 
 | offset | field |
 | --- | --- |
@@ -261,14 +266,15 @@ The `ANEDeviceOpen` shared in/out buffer (104 bytes, selector 0) decodes by byte
 | `+0x48` | version pair `32, 256` |
 | `+0x50` | NumANEs `0, 1` |
 
-Table: The field layout of the ANEDeviceOpen shared input and output buffer by byte offset. {#tbl:apc-anedeviceopen}
+Table: Field layout of the ANEDeviceOpen shared input and output buffer by byte offset. {#tbl:apc-anedeviceopen}
 
-The full 171-key attribute set, the decoded enum-value tables, and the per-selector field layouts for the HW direct-path client are from collected data not reproduced here.
+The full 171-key attribute set, the decoded enum-value tables, and the per-selector field layouts for the HW direct-path client are in the collected data and are not reproduced here.
 
 ## C.3 Numeric error, status, and return codes {.unnumbered}
 
 The ANE stack has no flat numeric status enum.
-The fixed numeric values that exist are the IOKit return constants and the firmware magic and sentinel words; [table](#tbl:apc-ioreturn) collects the first group.
+Its fixed numeric values are the IOKit return constants and the firmware magic and sentinel words.
+The IOKit return constants are collected in [table](#tbl:apc-ioreturn).
 
 | macro | hex | ANE path meaning |
 | --- | --- | --- |
@@ -285,14 +291,16 @@ The fixed numeric values that exist are the IOKit return constants and the firmw
 | `kIOReturnNotFound` | `0xe00002f0` | program or process handle not found |
 | `kIOReturnTimeout` | `0xe0000404` | firmware op timed out |
 
-Table: The IOKit return constants and their meanings on the engine dispatch path. {#tbl:apc-ioreturn}
+Table: IOKit return constants and their meanings on the engine dispatch path. {#tbl:apc-ioreturn}
 
-At every layer the error surface is name-based or message-based.
-The client-visible surface above IOKit is an error factory that wraps the lower-layer code into a structured error across four domains, named `errorDomainCompiler`, `errorDomainEspresso`, `errorDomainGeneric`, and `errorDomainVirtIO`.
-Its factory methods are the taxonomy: a generic wrapper, a missing-code-signing form, program-load and new-instance-load forms that contain the lower-layer code, surface map and unmap forms, and a virtualization-kernel form.
-The single most look-up-worthy client-visible value is `0xe00002c7` (`kIOReturnUnsupported`), returned on a disabled or unsupported path and when a gated feature's entitlement is absent.
+The error surface is name-based or message-based at every layer.
+Above IOKit, the client-visible surface is an error factory that wraps the lower-layer code into a structured error.
+The structured errors are in four domains named `errorDomainCompiler`, `errorDomainEspresso`, `errorDomainGeneric`, and `errorDomainVirtIO`.
+The factory methods form the taxonomy and consist of a generic wrapper, a missing-code-signing form, program-load and new-instance-load forms that contain the lower-layer code, surface map and unmap forms, and a virtualization-kernel form.
+The client-visible value most worth looking up is `0xe00002c7` (`kIOReturnUnsupported`).
+This value is returned on a disabled or unsupported path and when the entitlement of a gated feature is absent.
 
-The second group is in [table](#tbl:apc-firmware-magic).
+The firmware magic and sentinel words are collected in [table](#tbl:apc-firmware-magic).
 
 | constant | hex | meaning |
 | --- | --- | --- |
@@ -305,15 +313,18 @@ The second group is in [table](#tbl:apc-firmware-magic).
 | padding | `0x00000000` | command padding must be zero |
 | power-status byte | `0xFF` / `0x00` | fully on / fully off |
 
-Table: The fixed firmware magic words and sentinel constants with their meanings. {#tbl:apc-firmware-magic}
+Table: Fixed firmware magic words and sentinel constants with their meanings. {#tbl:apc-firmware-magic}
 
-This section shows the three loader magic words as 32-bit integers; on disk the bytes are little-endian, so a raw byte scan finds `HENA`, `PENA`, and `SENA` (the characters of `ANEH`, `ANEP`, `ANES` reversed).
-The firmware-to-host notification names, inline `status=0x%x` print sites, AArch64 and L2C fault-register dump fields, and compiler diagnostic categories are from collected data not reproduced here.
+The three loader magic words are shown in this section as 32-bit integers.
+Since the bytes are little-endian on disk, a raw byte scan finds the reversed characters `HENA`, `PENA`, and `SENA` instead of `ANEH`, `ANEP`, and `ANES`.
+The firmware-to-host notification names, inline `status=0x%x` print sites, AArch64 and L2C fault-register dump fields, and compiler diagnostic categories are in the collected data and are not reproduced here.
 
 ## C.4 The tunable register-init table {.unnumbered}
 
-The per-chip register init is a sequence of 12-byte `(offset, mask, value)` records, each applied as a masked read-modify-write, `reg = (reg & ~mask) | value`, where `reg` is the block MMIO base plus the offset.
-The M1 (ASC AscChinook) firmware has 1994 records across 10 named MMIO blocks, each block reached through a 32-byte descriptor of name, MMIO base, record pointer, and count ([table](#tbl:apc-reginit-blocks)).
+The per-chip register init is a sequence of 12-byte `(offset, mask, value)` records.
+Each record is applied as the masked read-modify-write `reg = (reg & ~mask) | value`, where `reg` is the block MMIO base plus the offset.
+The M1 (ASC AscChinook) firmware has 1994 records in 10 named MMIO blocks ([table](#tbl:apc-reginit-blocks)).
+Each block is accessed through a 32-byte descriptor that contains its name, MMIO base, record pointer, and count.
 
 | block name | MMIO base | records |
 | --- | --- | --- |
@@ -328,7 +339,7 @@ The M1 (ASC AscChinook) firmware has 1994 records across 10 named MMIO blocks, e
 | `aneDpeSys` | `0x2_6b8f_0000` | 9 |
 | `aneDpePpt_soc_dpe_lee` | `0x2_6b8f_4000` | 9 |
 
-Table: The named MMIO register-init blocks with their bases and record counts. {#tbl:apc-reginit-blocks}
+Table: Named MMIO register-init blocks with their bases and record counts. {#tbl:apc-reginit-blocks}
 
 One or more records from each block are reproduced in [table](#tbl:apc-reginit-records).
 
@@ -348,9 +359,11 @@ One or more records from each block are reproduced in [table](#tbl:apc-reginit-r
 
 Table: Representative register-init records with their address, mask, value, and meaning. {#tbl:apc-reginit-records}
 
-The 32 `mask=1 value=1` records at a regular stride are direct evidence of the 32-tile MAC array geometry, each tile individually clock and power gateable.
-The DPE system block has seven ascending sampling thresholds (25, 50, 70, 85, 95, 105, 115), and the SoC leakage-estimation block has eight (10, 22, 39, 64, 89, 121, 164, 189): the firmware-side breakpoints of the power model.
-All 1994 decoded records are from collected data not reproduced here.
+The 32 `mask=1 value=1` records at a regular stride are direct evidence of the 32-tile MAC array geometry, in which each tile is individually clock and power gateable.
+The DPE system block has seven ascending sampling thresholds (25, 50, 70, 85, 95, 105, 115).
+The SoC leakage-estimation block has eight such thresholds (10, 22, 39, 64, 89, 121, 164, 189).
+These thresholds are the firmware-side breakpoints of the power model.
+All 1994 decoded records are in the collected data and are not reproduced here.
 
 ## C.5 The `CSNE_CMD_*` numeric command table {.unnumbered}
 
@@ -480,7 +493,7 @@ The full 93-entry table with file offsets, the decoded request structs, and the 
 ## C.6 The task-descriptor hardware register map {.unnumbered}
 
 A captured `ane_reg` record is a `(regAddr, regValue)` pair whose low address selects one of 7 aperture groups.
-The aperture map converts a raw address to a group ([table](#tbl:apc-aperture-map)).
+A raw address is converted to a group by the aperture map ([table](#tbl:apc-aperture-map)).
 
 | regAddr range | group | image base | window |
 | --- | --- | --- | --- |
@@ -492,9 +505,10 @@ The aperture map converts a raw address to a group ([table](#tbl:apc-aperture-ma
 | `0x5100` .. `0x5153` | G6 L2-result | `0x358` | 21 words |
 | `0x5500` .. `0x5587` | G0 kernel / common | `0x24` | 34 words |
 
-Table: The register-address ranges and the aperture group, image base, and window each maps to. {#tbl:apc-aperture-map}
+Table: Register-address ranges with the aperture group, image base, and window of each. {#tbl:apc-aperture-map}
 
-The G1 dimension fields also pack the format and control bits, a representative set of them in [table](#tbl:apc-g1-fields).
+The format and control bits are also packed into the G1 dimension fields.
+A representative set of these fields is in [table](#tbl:apc-g1-fields).
 
 | regAddr | field | bits | width | meaning |
 | --- | --- | --- | --- | --- |
@@ -509,8 +523,12 @@ The G1 dimension fields also pack the format and control bits, a representative 
 
 Table: Representative G1 dimension register fields with their bit ranges, widths, and meanings. {#tbl:apc-g1-fields}
 
-To invert a raw value: DMA strides are 26-bit signed at bits [31:6]; L2-result base and strides are 17-bit at bits [20:4]; a full device address is `(hi << 32) | lo` with `lo` 64-byte aligned and `hi` 10 bits, capped at 42 bits.
-The complete inventory of roughly 190 register fields across the 7 groups, 11 reloc slots, and on-M1 stubbed engines (CCDMA, atomic scatter, LDTID) is from collected data not reproduced here.
+A raw value is inverted from the following field layouts.
+DMA strides are 26-bit signed values at bits [31:6].
+The L2-result base and strides are 17-bit values at bits [20:4].
+A full device address is `(hi << 32) | lo` and is capped at 42 bits.
+Here, `lo` is 64-byte aligned and `hi` is 10 bits.
+The complete inventory of roughly 190 register fields across the 7 groups, 11 reloc slots, and on-M1 stubbed engines (CCDMA, atomic scatter, LDTID) is in the collected data and is not reproduced here.
 
 Each operation descriptor in the task-descriptor stream has a 32-bit opcode word.
 Three such words were decoded from a live M1 program ([table](#tbl:apc-opcode-words)).
@@ -525,9 +543,10 @@ Table: The version-7 / H13 codegen opcode words for three operations, with the h
 
 ## C.7 The `.e5` FlatBuffer schema {.unnumbered}
 
-The program container is a FlatBuffer whose root table has four fields, the schema given as [listing](#lst:apc-e5-schema).
-The schema reconstructs from the serializer method set and the wire bytes, since the binary strips the reflection schema, and round-trips cleanly through the FlatBuffers tool to 23 tables, 4 enums, and 1 union.
-The data-type and op-type enums are recovered by name; the numeric ordinals are inferred.
+The program container is a FlatBuffer whose root table has four fields ([listing](#lst:apc-e5-schema)).
+Since the binary strips the reflection schema, the schema is reconstructed from the serializer method set and the wire bytes.
+The reconstructed schema round-trips cleanly through the FlatBuffers tool to 23 tables, 4 enums, and 1 union.
+The data-type and op-type enums are recovered by name, whereas their numeric ordinals are inferred.
 
 ```fbs
 namespace E5RT.fb;
@@ -604,8 +623,10 @@ table E5Program {
 root_type E5Program;
 ```
 
-Listing: The reconstructed program-container FlatBuffer schema: root table, type enums, tensor descriptor, section tables, and operation structure. {#lst:apc-e5-schema}
+Listing: The reconstructed program-container FlatBuffer schema with its root table, type enums, tensor descriptor, section tables, and operation structure. {#lst:apc-e5-schema}
 
-The whole fused graph collapses to a single `AneInference` operation, with the surrounding `Cast` operations holding the input and output dtype conversion.
-The validation against the round-9 `H13C.e5` sample reads the four root fields, the seven build-info pairs (`built-for-profiling`, `input-file-path`, the component versions, and `on-device-compilation`), and the operation chain `Cast`, `AneInference`, `Cast` straight out of the bytes with no contradiction.
-The enum ordinals, the `e4m3` and `e5m2` dtypes, segment-chaining fields, and field sets of the ten op-attribute tables other than `CastAttrs` and `AneInferenceAttrs` are inferred rather than byte-confirmed in this single-segment sample.
+The whole fused graph reduces to a single `AneInference` operation.
+The surrounding `Cast` operations contain the input and output data-type conversion.
+The schema is validated against the round-9 `H13C.e5` sample.
+The four root fields, the seven build-info pairs (`built-for-profiling`, `input-file-path`, the component versions, and `on-device-compilation`), and the operation chain `Cast`, `AneInference`, `Cast` are read directly from the bytes with no contradiction.
+In this single-segment sample, the enum ordinals, the `e4m3` and `e5m2` data types, the segment-chaining fields, and the field sets of the ten op-attribute tables other than `CastAttrs` and `AneInferenceAttrs` are inferred and not byte-confirmed.

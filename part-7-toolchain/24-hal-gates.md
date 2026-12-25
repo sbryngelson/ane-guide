@@ -1,18 +1,21 @@
 # 24. HAL and capability gates
 
-> The compiler is one binary that builds any chip in the line from a per-chip data table, the hardware abstraction layer, read at compile time.
-> The table has scalar fields indexed by byte offset for the numeric limits.
-> A dense capability-byte region runs from offset `0x48f` through `0x8cc`, each byte read as `hal[offset] & 1` to gate one operation or format.
-> A `MinimumFamily<N>` trait on the operation declares its legality: native only when the target family index is `N` or greater, decomposed below that floor.
-> No compute operation floors above A15.
-> A capability in the table attests support at the layer that reads it; it does not prove the operation runs.
-> Three-dimensional convolution has its kernel-depth attestation at `0x70` and fails backend lowering on every device mask.
+> One compiler binary builds for every chip in the line.
+> The per-chip differences are read at compile time from a data table, the hardware abstraction layer (HAL).
+> The numeric limits are scalar fields of the table, indexed by byte offset.
+> Each byte of the dense capability region at offsets `0x48f` through `0x8cc` is read as `hal[offset] & 1` and gates one operation or format.
+> The legality of an operation is declared by its `MinimumFamily<N>` trait.
+> The operation is native when the target family index is `N` or greater and is decomposed below that floor.
+> No compute operation has a floor above A15.
+> A capability in the table attests support at the layer that reads the table and does not prove that the operation runs.
+> For three-dimensional convolution, the kernel depth is attested at `0x70`, though backend lowering fails on every device mask.
 
-What separates one target from the next is a per-chip data table, read at compile time, that records every size limit and every per-operation switch for that silicon.
+Targets differ by a per-chip data table that is read at compile time and records every size limit and every per-operation switch for that silicon.
 
 ## HAL property table
 
-The hardware-abstraction-layer table is the compiler's profile of a target, one packed structure that contains both the numeric limits and the feature gates for a chip, with representative scalar fields and their M1 values in [Table](#tbl:c24-hal-scalars).
+The hardware-abstraction-layer (HAL) table is one packed structure that contains the numeric limits and the feature gates of a chip.
+[Table](#tbl:c24-hal-scalars) lists representative scalar fields and their M1 values.
 
 | Offset | Field | Meaning | M1 (H13) | Changes at |
 | --- | --- | --- | --- | --- |
@@ -34,16 +37,21 @@ The hardware-abstraction-layer table is the compiler's profile of a target, one 
 | `0x580` | cost-model policy name | roofline anchor string | `Simple` | `None` on older and small profiles |
 | `0x668` | interchange-format map size | count of accepted image formats | 3 | 13 at A14, 16 at A15, 14 at A16 |
 
-Table: Representative scalar fields of the hardware-abstraction table; the full decoded register map is in Appendix C. {#tbl:c24-hal-scalars}
+Table: Representative scalar fields of the HAL table. The full decoded register map is in Appendix C. {#tbl:c24-hal-scalars}
 
-The hardware abstraction layer is a single packed structure the compiler constructs for its target, holding two kinds of entry.
-The first is a block of scalar fields, indexed by byte offset, that record numeric limits: maximum kernel sizes, maximum tensor dimensions per axis, the on-chip working-set size, data-movement alignment granule, and cost-model curve.
-The second is a dense region of single-byte boolean flags, the capability bytes, each gating one operation or one format on or off for the target.
-A family of constructors, one per architecture, builds the structure per target inside the compiler.
-The scalar region runs from offset `0x18` to roughly `0x348` as plain data, with non-scalar members such as the format map and the cost-model curve extending past it.
-The capability-byte region occupies offsets `0x48f` through `0x8cc` and has on the order of 165 single-byte flags, of which 24 have recovered field names and the rest are enumerated by offset and classified by the family that enables them.
-The compiler reads a scalar as a value at its offset and a capability byte as `hal[offset] & 1`, so every limit and every gate is one indexed read into this one table ([Listing](#lst:c24-hal-struct)).
-The same structure stores the cost model: a policy-name string at `0x580`, frequency-to-efficiency curve at `0x7a8`, and per-cycle divisor at `0x228`, which the roofline of chapter 18 reads from this table.
+The structure that the compiler constructs for its target has two kinds of entry.
+The first kind is a block of scalar fields that are indexed by byte offset and record numeric limits.
+These limits are the maximum kernel sizes, the maximum tensor dimensions per axis, the on-chip working-set size, the data-movement alignment granule, and the cost-model curve.
+The second kind is a dense region of single-byte boolean flags, the *capability bytes*, each of which gates one operation or one format for the target.
+The structure is built inside the compiler by a family of per-architecture constructors.
+The scalar region is plain data from offset `0x18` to roughly `0x348`.
+Non-scalar members such as the format map and the cost-model curve extend past this region.
+The capability-byte region occupies offsets `0x48f` through `0x8cc` and has on the order of 165 single-byte flags.
+Of these flags, 24 have recovered field names, whereas the rest are enumerated by offset and classified by the family that enables them.
+The compiler reads a scalar as a value at its offset and a capability byte as `hal[offset] & 1`.
+Thus, every limit and every gate is one indexed read into this table ([Listing](#lst:c24-hal-struct)).
+The cost model is stored in the same structure as a policy-name string at `0x580`, a frequency-to-efficiency curve at `0x7a8`, and a per-cycle divisor at `0x228`.
+The roofline of chapter 18 reads the cost model from this table.
 
 ```c
 /* ZinIrHalParameters, selected fields at their byte offsets (M1/H13 values) */
@@ -63,17 +71,38 @@ struct ZinIrHalParameters {
 };
 ```
 
-Listing: A partial C view of the per-target hardware-abstraction structure, with selected scalar fields and the capability-byte region at their recovered offsets. {#lst:c24-hal-struct}
+Listing: A partial C view of the per-target HAL structure, with selected scalar fields and the capability-byte region at their recovered offsets. {#lst:c24-hal-struct}
 
-The capability bytes are read one at a time as `hal[offset] & 1`, for example the texture engine at `0x81d` and the kernel-streaming master at `0x48f`.
+The capability bytes are read one at a time as `hal[offset] & 1`, for example the texture-engine byte at `0x81d` and the kernel-streaming master byte at `0x48f`.
+
+We also read the structure from the live compiler object with lldb on an M1 Pro (H13, compiler `zin_ane_compiler` v10.205.4) and an M5 Pro (H17s, v10.305.1).
+[Table](#tbl:c24-hal-live) gives these measured values.
+For the fields at offsets `0x08` to `0x20`, which were read on both machines, only the value at `0x08` differs.
+Four further fields were read on one machine only and are not in the table.
+These are `0x1d8` = `0x200000` (memory budget, also the flags word of the HWX header), `0x278` = 64 (kernel alignment in bytes), `0x408` = 16, and `0x410` = 8.
+The offsets of this table are those of the live object and have not been reconciled with the offsets of [Table](#tbl:c24-hal-scalars).
+
+| Offset | M1 Pro (H13) | M5 Pro (H17s) | Role |
+| --- | --- | --- | --- |
+| `0x08` | 4 | 9 | HAL arch id, equal to the `cpusubtype` of the HWX header |
+| `0x0c` | 16 | 16 | divisor of the output-channel groups, `ceil(Cout/16)` |
+| `0x10` | 256 | 256 | |
+| `0x14` | 8 | 8 | |
+| `0x18` | 86 | 86 | version or capability word |
+| `0x1c` | 0 | 0 | |
+| `0x20` | 65536 | 65536 | kernel capacity per NE in bytes |
+
+Table: Measured HAL parameter values, read with lldb from the live compiler object on the M1 Pro (H13) and the M5 Pro (H17s). {#tbl:c24-hal-live}
 
 ## Operation gate
 
-Operation legality is declared not in the HAL table but on the operation itself, as a trait the compiler attaches to every backend operation.
-The trait is a minimum-family index: the operation `MinimumFamily<N>` is natively legal only inside a compilation whose family index is `N` or greater, and below that floor the compiler decomposes it into legal operations.
-The family index orders the generations: `A11Legacy` is 0, `A12` is 1, `A13` is 2, `A14` is 3, `A15` is 4, and so on, with the M1 at `A13` and the M5 at `A17`.
+The legality of an operation is declared by a trait that the compiler attaches to every backend operation and not by the HAL table.
+An operation with the minimum-family trait `MinimumFamily<N>` is natively legal only inside a compilation whose family index is `N` or greater.
+Below that floor, the compiler decomposes the operation into legal operations.
+The family index orders the generations, with `A11Legacy` at 0, `A12` at 1, `A13` at 2, `A14` at 3, `A15` at 4, and so on.
+The M1 is at `A13` and the M5 is at `A17`.
 
-The check the compiler runs on each backend operation is the trait floor against the target family index ([listing](#lst:c24-family-gate)).
+For each backend operation, the compiler compares the trait floor with the target family index ([listing](#lst:c24-family-gate)).
 
 ```python
 # mlir::OpTrait::anec::MinimumFamily<N>: native iff target family >= N
@@ -87,22 +116,26 @@ def lower_op(op, target_family):
         decompose(op)                            # rewrite into ops legal below the floor
 ```
 
-Listing: The minimum-family gate, where an operation is emitted natively when the target family meets its floor and decomposed otherwise. {#lst:c24-family-gate}
+Listing: The minimum-family gate. An operation is emitted natively when the target family index is at or above its floor and is decomposed otherwise. {#lst:c24-family-gate}
 
-The M1 has family index two and the M5 has family index six, so an operation with floor four, such as sin, is native on the M5 and decomposed on the M1.
+The M1 has family index two and the M5 has family index six.
+Thus, an operation with floor four, such as sin, is native on the M5 and decomposed on the M1.
 
-The floors fall into a small number of tiers.
-The base tier, family 0, lists the operations every engine runs: convolution, matrix multiply, pooling, the elementwise and activation set, reshape, transpose, and concat.
-At A13 come softmax, the normalizations, the reductions, fused attention, and the square-root and error functions.
-A14 brings the texture-engine samplers, crop-resize, and resample; A15 brings native sin and cos.
-No compute operation floors above A15, so the newest generations add core count and clock.
+The floors form a small number of tiers.
+The base tier, family 0, contains the operations that every engine runs, namely convolution, matrix multiply, pooling, the elementwise and activation set, reshape, transpose, and concat.
+The A13 tier adds softmax, the normalizations, the reductions, fused attention, and the square-root and error functions.
+The A14 tier adds the texture-engine samplers, crop-resize, and resample.
+The A15 tier adds native sin and cos.
+No compute operation has a floor above A15, so the newest generations add core count and clock.
 
 The two gate mechanisms work together.
-A capability byte read as `hal[offset] & 1` decides a route inside a single operation, for example whether the texture engine at byte `0x81d` is present, which on the M1 reads 0 and forces resize to a decomposition.
-The minimum-family trait decides whether the operation is native at all.
-When either gate is closed, the compiler either emits a decomposition into legal operations or rejects the operation with a message naming the architecture, depending on whether a legal decomposition exists.
+A capability byte, read as `hal[offset] & 1`, selects a route inside a single operation, for example whether the texture engine at byte `0x81d` is present.
+For the M1, this byte reads 0, which forces resize to a decomposition.
+The minimum-family trait determines whether the operation is native.
+When either gate is closed and a legal decomposition exists, the compiler emits the decomposition into legal operations.
+Otherwise, the compiler rejects the operation with a message that names the architecture.
 
-The floors a developer reaches, and the families each is native on, are in [Table](#tbl:c24-floors).
+[Table](#tbl:c24-floors) lists the floors that a developer encounters and the families on which each is native.
 
 | Floor | Native on | Representative operations |
 | --- | --- | --- |
@@ -111,14 +144,15 @@ The floors a developer reaches, and the families each is native on, are in [Tabl
 | F3 (A14+) | A14 onward | crop-resize, resample |
 | F4 (A15+) | A15 onward | sin, cos, global argmin and argmax |
 
-Table: The minimum-family floors a developer reaches, with the families each is native on and representative operations. {#tbl:c24-floors}
+Table: The minimum-family floors that a developer encounters, the families on which each is native, and representative operations. {#tbl:c24-floors}
 
-The compiler text that rewrites an operation is identical across the family, and the chip selects a different limit, gate, or decomposition strategy from the table beneath it.
+The compiler text that rewrites an operation is identical across the family.
+For each chip, a different limit, gate, or decomposition strategy is selected from the HAL table.
 
 ## Capability-byte gates across the line
 
-A capability byte is a single-byte switch in that table that turns one operation or feature on or off for a target.
-The named capability bytes, each with its gate and its value across the M1 and the later generations, are in [Table](#tbl:c24-capbytes).
+Each capability byte of the HAL table switches one operation or feature on or off for a target.
+[Table](#tbl:c24-capbytes) lists the named capability bytes, with the gate of each and its value for the M1 and the later generations.
 
 | Byte | Gate | M1 (H13) | A14 | A15 | A16 | A18 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -136,15 +170,20 @@ The named capability bytes, each with its gate and its value across the M1 and t
 
 Table: The named capability bytes. {#tbl:c24-capbytes}
 
-The texture engine at byte `0x81d` is the largest M1 functional gap: it reads 0 on the M1 and 1 from A14 onward.
-It gates resize, crop-resize, resample, affine transform, hardware gather, and symmetric padding all together, so each of those routes through a software decomposition on the M1.
-The fp8 byte `0x52d` is set on the A18 generation alone of the 28 targets, so the M5, an A17 part, does not have it.
-The streaming master at byte `0x48f` and the palette-stream byte `0x529` both read 1 on the M1, which is why the int4 palette and the sparse form stream on the M1, while int8 and blockwise fold, a mechanism chapter 25 develops.
-The compiler builds the table for a target by calling that target's constructor, so a single host recovers the table for every chip in the line whether or not it is the chip that is running.
+The largest functional gap of the M1 is the texture engine, whose byte at `0x81d` reads 0 on the M1 and 1 from A14 onward.
+This byte gates resize, crop-resize, resample, affine transform, hardware gather, and symmetric padding.
+Each of these operations is lowered to a software decomposition on the M1.
+Of the 28 targets, only the A18 generation sets the fp8 byte `0x52d`, so the M5, an A17 part, does not have it.
+The streaming master byte `0x48f` and the palette-stream byte `0x529` both read 1 on the M1.
+As a result, the int4 palette and the sparse form are streamed on the M1, whereas the int8 and blockwise forms are folded.
+Chapter 25 describes the mechanism of streaming and folding.
+The compiler builds the table for a target by calling the constructor of that target.
+The table of every chip in the line can thus be recovered on a single host, whether or not the host has that chip.
 
 ## Per-family scalar matrix
 
-The scalar parameters show the same pattern across the generation anchors: a value holds for a span of generations and then steps once ([Table](#tbl:c24-scalar-matrix)).
+The scalar parameters follow the same pattern across the generation anchors ([Table](#tbl:c24-scalar-matrix)).
+A value is constant for a span of generations and then changes once.
 
 | Field (offset) | M1 (H13) | A14 | A15 | A16 (M4) | A17 (M5) |
 | --- | --- | --- | --- | --- | --- |
@@ -160,13 +199,13 @@ The scalar parameters show the same pattern across the generation anchors: a val
 
 Table: The scalar parameters at the generation anchors. {#tbl:c24-scalar-matrix}
 
-The base-name M5 reads `num_nes` of 16 because the column is the 16-core Pro-class profile, while the base A17 profile has 4.
-The per-die sequence runs 4 for the base name, 8 for the `g` suffix, 16 for `s` and the legacy 16-core profile, 32 for `c`, and 64 for the `d` Ultra-class die.
+The base-name M5 reads a `num_nes` of 16 because the column is the 16-core Pro-class profile, whereas the base A17 profile has 4.
+The per-die sequence is 4 for the base name, 8 for the `g` suffix, 16 for `s` and the legacy 16-core profile, 32 for `c`, and 64 for the `d` Ultra-class die.
 
 ## Kernel-memory split
 
-The streaming master byte does more than gate the compressed-weight stream: it selects which of two kernel-memory caps a layer's weights are sized against.
-The legalization check is two lines of logic, reading a streamable flag and the master byte to pick the offset of the cap, then comparing the demand against it, as [listing](#lst:c24-kmem-split) gives.
+The streaming master byte gates the compressed-weight stream and also selects which of two kernel-memory caps applies to the weights of a layer.
+The legalization check is two lines of logic that select the offset of the cap from a streamable flag and the master byte and compare the demand with that cap ([listing](#lst:c24-kmem-split)).
 
 ```python
 # ExceedKmemSizeLimit: split-legalize a layer's weights when they exceed the cap
@@ -175,32 +214,39 @@ def exceeds_kmem(hal, demand, is_streamable):
     return cap < demand   # 0x200 = 64 KB dense, 0x210 = 16 MB streamed
 ```
 
-Listing: The kernel-memory split, where a streamable weight under the streaming master is sized against the 16 MB cap and a dense weight against the 64 KB cap. {#lst:c24-kmem-split}
+Listing: The kernel-memory split. A streamable weight under the streaming master is limited by the 16 MB cap and a dense weight by the 64 KB cap. {#lst:c24-kmem-split}
 
-An ordinary non-streamed weight over 64 KB, or any weight over 16 MB, is thus split into multiple sub-layers on the M1, which raises the dispatch count and the compile time.
-A streamed compressed weight is sized against the 16 MB cap and has far more weight per layer.
-This is the weight path; it does not bound the activations, which stay within the maximum-tensor-dimension caps, so a layer with a tiny weight and a large activation hits the tiling cost in the partition passes before it hits this discrete limit.
+For the M1, an ordinary non-streamed weight over 64 KB or any weight over 16 MB is thus split into multiple sub-layers, which increases the dispatch count and the compile time.
+A streamed compressed weight is limited by the 16 MB cap and thus allows far more weight per layer.
+These caps limit the weights and do not bound the activations.
+The activations are limited by the maximum-tensor-dimension caps, so a layer with a tiny weight and a large activation incurs the tiling cost in the partition passes before it meets this discrete limit.
 
 ## Dead and family-gated fields
 
-Not every per-target value in the table is a live gate.
-A byte-granular re-diff of all 28 target blobs leaves zero undecoded scalar fields, but several offsets that vary by family are populated by the per-chip builder and never read back through the table pointer, so their value is a write-only mirror.
-Five scalar offsets are dead as table fields in this fashion: the global element cap at `0x18`, kernel-depth constant at `0x80`, legacy tiling granule at `0x260`, offset at `0x320`, and die-class flag at `0x29c`.
-Each varies meaningfully by family, but the value a reader consumes is read off a different object that shares the byte displacement, a tensor-dimensions, compiler-parameters, or memory-pools structure, not the table.
-The distinguishing test is whether the base register at the access stores the table pointer, since the same displacement aliases dozens of other by-reference structures, so a raw displacement match inside a table-typed function is not proof of a table read.
+Some per-target values in the table are not live gates.
+A byte-granular re-diff of all 28 target blobs leaves zero undecoded scalar fields.
+However, several offsets that vary by family are populated by the per-chip builder and never read back through the table pointer, so the value at each is a write-only mirror.
+The five scalar offsets that are dead as table fields in this way are the global element cap at `0x18`, the kernel-depth constant at `0x80`, the legacy tiling granule at `0x260`, the offset at `0x320`, and the die-class flag at `0x29c`.
+Each varies meaningfully by family, though the code that uses the value reads it from a different object that has the same byte displacement.
+This object is a tensor-dimensions, compiler-parameters, or memory-pools structure and not the table.
+The test is whether the base register at the access stores the table pointer, since the same displacement aliases dozens of other by-reference structures.
+Thus, a raw displacement match inside a table-typed function does not prove a table read.
 
-The one offset that looks dead on the M1 but is not is the FIFO-mode byte at `0x563`: it reads 0 on the M1 and is read through the table pointer under a branch that is taken only when the byte is set, which happens on the A18 generation.
-A per-family value pattern alone does not establish a live gate; only a traced reader off the table base does.
+The FIFO-mode byte at `0x563` is the one offset that appears dead on the M1 and is live.
+This byte reads 0 on the M1 and is read through the table pointer under a branch that is taken only when the byte is set, as it is on the A18 generation.
+A live gate is established only by a traced reader off the table base and not by a per-family value pattern alone.
 
 ## Naming the remaining capability flags
 
-The capability bytes and the scalar limits are both fields of one struct, `ZinIrHalParameters`, the per-family blob the compiler builds for its target.
-The struct has no per-field getter method, so the compiler reads a field through an inlined `ldrb` or `ldr` off the table pointer at a fixed offset, which is why a first pass recovers offsets and values but not names.
-The names survive in one place only.
-The compiler retains full mangled C++ symbols, and a reader function whose signature has `ZinIrHalParameters const&` reads each field, so the reader's name labels the field it reads.
-A read is attributed to the table only when the load's base register is the function's `ZinIrHalParameters const&` argument, since the same byte displacement aliases dozens of other by-reference structures.
+The capability bytes and the scalar limits are fields of `ZinIrHalParameters`, the one per-family struct that the compiler builds for its target.
+The struct has no per-field getter method, so the compiler reads a field through an inlined `ldrb` or `ldr` off the table pointer at a fixed offset.
+A first pass thus recovers offsets and values and no names.
+The names are recoverable only from the full mangled C++ symbols that the compiler retains.
+Each field is read by a *reader function* whose signature has `ZinIrHalParameters const&`, so the name of the reader function labels the field that it reads.
+A read is attributed to the table only when the base register of the load is the `ZinIrHalParameters const&` argument of the function, since the same byte displacement aliases dozens of other by-reference structures.
 
-Cross-referencing the unnamed offsets against these reader functions names 95 more of them, of which roughly 30 resolve to a precise individual meaning with the base register verified against the table argument ([Table](#tbl:c24-named-flags)).
+Cross-referencing the unnamed offsets with these reader functions names 95 more of them.
+Roughly 30 of the 95 resolve to a precise individual meaning, with the base register verified to be the table argument ([Table](#tbl:c24-named-flags)).
 
 | Offset | Field | Reader function |
 | --- | --- | --- |
@@ -219,31 +265,38 @@ Cross-referencing the unnamed offsets against these reader functions names 95 mo
 | `0x8bc` | chaining enabled | `ZinIrRegAllocUtil::IsChainable` |
 | `0x8e0` | kernel-caching enabled | `ZinIrTdValidationUtil::ValidateKernelCaching<N>` |
 
-Table: Precise capability-flag names recovered this round, each attributed to its reader function. {#tbl:c24-named-flags}
+Table: Precise capability-flag names recovered in this round and the reader function to which each is attributed. {#tbl:c24-named-flags}
 
-The remaining 95-minus-30 additions are class-named: the reader identifies the subsystem the field gates without the exact semantics.
-Examples are the per-axis DMA range bounds read by `ZinValidateTd<N>::CheckInRangeDmaAccess` and the texture-engine plane-equation coefficients in the `0x820` to `0x8f8` block gated by the named `0x81d` texture-engine byte on A14 and later.
-Two candidates were rejected as table fields despite matching a displacement inside a table-typed function: `0xcf8` loads off an `adrp`-formed read-only constant, and `0x678` loads off a nested object two pointers deep.
-The same base-register test that found the five dead fields above also rules these out.
+The remaining 95-minus-30 additions are class-named, meaning that the reader function identifies the subsystem that the field gates and not the exact semantics.
+Examples are the per-axis DMA range bounds read by `ZinValidateTd<N>::CheckInRangeDmaAccess` and the texture-engine plane-equation coefficients in the `0x820` to `0x8f8` block.
+This block is gated by the named `0x81d` texture-engine byte on A14 and later.
+Two candidates were rejected as table fields despite matching a displacement inside a table-typed function.
+The candidate `0xcf8` loads off an `adrp`-formed read-only constant, and the candidate `0x678` loads off a nested object two pointers deep.
+Both are ruled out by the base-register test that found the five dead fields above.
 
-With this round the silicon-capability subset of the packed bitfield, the part the compiler reads to gate a feature per family, is fully named.
-The struct is `0x938` bytes, and the few entries inside it that are not capability flags are the cost-model coefficient block at offsets `0x580` through `0x7f0`.
-This block contains the frequency-to-efficiency curve, rate indices, performance multiplier that the roofline of chapter 18 reads, and about two soft fp64 coefficients.
-These are all performance coefficients, with no legality cap among them.
-A small number of capability fields are also true holdouts, read only off aliased bases.
-The offsets past `0x938` have no table: an earlier reading that located an A12 operation-emulation catalog at `0xa30` through `0xe84` was a read into the adjacent zeroed memory beyond the struct, not a real field.
+After this round, every field of the silicon-capability subset of the packed bitfield is named.
+The compiler reads this subset to gate a feature per family.
+Inside the `0x938`-byte struct, the few entries that are not capability flags are the cost-model coefficient block at offsets `0x580` through `0x7f0`.
+This block contains the frequency-to-efficiency curve, the rate indices, the performance multiplier that the roofline of chapter 18 reads, and about two soft fp64 coefficients.
+All of these entries are performance coefficients and not legality caps.
+A small number of capability fields are read only off aliased bases and remain true holdouts.
+The offsets past `0x938` are outside the table.
+An earlier reading that located an A12 operation-emulation catalog at `0xa30` through `0xe84` was a read of the adjacent zeroed memory beyond the struct and not of a real field.
 
 ## Attested is not reachable
 
 A capability recorded in the HAL table attests support at the layer that reads the table.
-It does not by itself prove that the operation lowers to a task descriptor and runs on the silicon.
-These are distinct layers, and a capability present at the first can fail at the second.
+The record does not by itself prove that the operation lowers to a task descriptor and runs on the silicon.
+The two layers are distinct, so a capability that is present at the first can fail at the second.
 
-The case that fixes the rule is three-dimensional convolution.
-The HAL scalar at offset `0x70` records a 3D-conv kernel depth of 16 on the M1, attesting that the kernel geometry is permitted, and the compiler frontend recognizes the operation.
-It still fails backend lowering on every device mask, returning the message that it is not supported on any backend.
+Three-dimensional convolution is the case that establishes this rule.
+For the M1, the HAL scalar at offset `0x70` records a 3D-conv kernel depth of 16, which attests that the kernel geometry is permitted.
+The compiler frontend also recognizes the operation, though backend lowering fails on every device mask with the message that the operation is not supported on any backend.
 The capability is in the table and the operation does not run.
 
-The gap appears in the other direction as well, where a checker accepts an operation the code generator rejects: on the M1 the top-k, sort, and dynamic-slice validators are all callable and all three are refused at code generation.
-A bit in the table, a frontend that recognizes an operation, or a validator that passes are each a claim about one layer; only a compile-and-run on the target confirms the operation at the layer that executes it.
-This is why the reachable surface of chapter 4 is smaller than the surface the table advertises, and why each native entry there was compiled and run on the M1 rather than inferred from a capability byte.
+The gap also appears in the other direction, where a checker accepts an operation that the code generator rejects.
+For the M1, the top-k, sort, and dynamic-slice validators are all callable, though all three operations are refused at code generation.
+A bit in the table, a frontend that recognizes an operation, and a validator that passes are each a claim about one layer.
+Only a compile-and-run on the target confirms the operation at the layer that executes it.
+As a result, the reachable surface of chapter 4 is smaller than the surface that the table attests.
+Each native entry of that chapter was compiled and run on the M1 and not inferred from a capability byte.

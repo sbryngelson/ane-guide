@@ -1,60 +1,73 @@
 # 17. Model-design rules
 
-> A network compiles only when every operation is inside the validator limits: fp16 activations, width and height at most 16384, channel at most 65536.
-> Convolution kernel width is capped at 13 and arg-min and arg-max reduce an axis of at most 2048.
-> Keep a single operation's largest live operand under 2 MB or it tiles and streams from DRAM.
-> Make channel counts a multiple of the interleave factor and group counts divide the core count, or the engine pads lanes and runs slower.
+> A network compiles only when every operation is inside the validator limits.
+> Activations are fp16, width and height are at most 16384, and channel is at most 65536.
+> The convolution kernel width is at most 13.
+> The arg-min and arg-max operations reduce an axis of at most 2048.
+> The largest live operand of a single operation should stay under 2 MB, since a larger operand is tiled and streamed from DRAM.
+> The engine pads lanes and runs slower unless channel counts are a multiple of the interleave factor and group counts divide the core count.
 
-The validator limits are design rules: the shape, rank, dtype, and mode constraints the per-operation validators enforce, the working-set threshold that decides whether a tensor stays on chip or tiles, and the channel and kernel bounds that distinguish a fast layer from a padded one.
-Chapter 4 gives the operation set that these shapes apply to.
+The validator limits are the design rules for a model.
+These limits include the constraints on shape, rank, dtype, and mode that the per-operation validators enforce.
+They also include the working-set threshold that determines whether a tensor stays on chip or is tiled and the channel and kernel bounds that distinguish a fast layer from a padded one.
+Chapter 4 gives the operation set to which these shapes apply.
 
 ## Dtype rule
 
-The datapath is fp16, so every operand a model presents to the engine is fp16.
-The backend accepts the fp32, int32, and bf16 type annotations, but does not implement them as wider arithmetic, and they do not reach the silicon.
-The M1 rejects a cast to int32, and bf16 is not usable as a program input or output dtype.
-The one widened quantity is the matrix-multiply accumulator, which lives inside the datapath and never appears among the tensors a model declares.
+Since the datapath is fp16, every operand that a model presents to the engine is fp16.
+The backend accepts the fp32, int32, and bf16 type annotations but neither implements them as wider arithmetic nor passes them to the silicon.
+The M1 rejects a cast to int32, and bf16 cannot be used as a program input or output dtype.
+The one widened quantity is the matrix-multiply accumulator.
+This accumulator is inside the datapath and is never among the tensors that a model declares.
 
-Weights are the exception that still resolves to fp16 at the compute step.
-The engine accepts an int8 weight and runs it through the quantized-convolution path, and the compressed weight forms in chapter 7 stream in their stored width.
-Activation tensors that flow between operations stay fp16 regardless.
+Weights are an exception, though they still resolve to fp16 at the compute step.
+The engine accepts an int8 weight and runs it through the quantized-convolution path.
+The compressed weight forms of chapter 7 are streamed in their stored width.
+The activation tensors that pass between operations are fp16 for every weight form.
 
 ## Shape and rank limits
 
-Tensor extent is bounded per axis, and the bounds are exact.
-A tensor may span up to 16384 along width, 16384 along height, and 65536 along channel; one element past any of these rejects at compile time.
+The tensor extent is bounded per axis by exact bounds of 16384 along width, 16384 along height, and 65536 along channel.
+A tensor that is one element past any of these bounds is rejected at compile time.
 
 $$W \le 16384, \quad H \le 16384, \quad C \le 65536$$
 
-These were measured on the M1 by sweeping each axis until compile flipped from accept to reject, and the boundary matched the decompiled maximum-dimension field exactly.
-Width 16384 compiles and 16385 rejects, and the same one-element step holds for height and for channel.
+These bounds were measured on the M1 by sweeping each axis until the compile changed from accept to reject.
+The boundary measured in this way matched the decompiled maximum-dimension field exactly.
+For width, 16384 compiles and 16385 is rejected.
+The same one-element step holds for height and for channel.
 
-Convolution has its own kernel bounds, narrower than the tensor bounds and set by the kernel-format field.
-On the M1 the fp16 convolution kernel width is bounded at 13: a kernel of width 14 rejects.
-Kernel height reaches 29 when the input is tall enough to hold it, and a kernel taller than its input rejects as a too-large kernel.
-Stride, dilation, and padding do not reject on the M1.
-A stride outside the native set decomposes to a large-stride path and still compiles, dilation up to 8 compiles, and padding up to 16 compiles.
-The pooling window is far looser than the convolution kernel and accepts sizes of 128 and beyond, with a tile-alignment quirk that rejects specific odd windows near a power-of-two boundary.
+The convolution kernel has separate bounds that are narrower than the tensor bounds and are set by the kernel-format field.
+For the M1, the fp16 convolution kernel width is bounded at 13, such that a kernel of width 14 is rejected.
+The kernel height can be as large as 29 when the input is tall enough to hold the kernel.
+A kernel taller than its input is rejected as a too-large kernel.
+Stride, dilation, and padding are not rejected on the M1.
+A stride outside the native set is decomposed to a large-stride path and still compiles, as do dilation up to 8 and padding up to 16.
+The pooling window has a looser bound than the convolution kernel and accepts sizes of 128 and beyond, though a tile-alignment quirk rejects specific odd windows near a power-of-two boundary.
 
-Several operations cap a reduction axis to hold fp16 accuracy.
-The arg-min and arg-max operations reduce a channel of at most 2048, and the spatial form caps height or width at 2048 the same way; 2049 rejects.
-This 2048 limit is independent of the 16384 and 65536 tensor bounds and applies to the reduction axis alone.
+Several operations limit a reduction axis to preserve fp16 accuracy.
+The arg-min and arg-max operations reduce a channel of at most 2048.
+Their spatial form has the same limit of 2048 on height or width.
+For either form, an extent of 2049 is rejected.
+The 2048 limit is independent of the 16384 and 65536 tensor bounds and applies only to the reduction axis.
 
 ## Mode and divisibility rules
 
-The matrix-multiply backend operation requires the contracted depth to be one on both operands, and a depth greater than one rejects.
-The two operands broadcast on batch and on height when one side is one, and the inner dimensions must agree so that the left width plus padding equals the right channel count.
+The matrix-multiply backend operation requires a contracted depth of one on both operands and rejects a depth greater than one.
+The two operands are broadcast on batch and on height when one side is one.
+The inner dimensions must agree, so that the left width plus padding equals the right channel count.
 
-Grouped convolution divides both the input and the output channel count by the group count, and a count that does not divide rejects.
-For throughput, the group count should also divide the engine core count, which is four on the M1.
-A group count of one, two, or four maps one neural-engine lane to one lookup-table lane.
-A count that does not divide the core count loses that one-to-one mapping and runs slower.
+Grouped convolution divides both the input and the output channel count by the group count.
+A group count that does not divide both channel counts is rejected.
+For throughput, the group count should also divide the engine core count.
+For the four cores of the M1, a group count of one, two, or four maps one neural-engine lane to one lookup-table lane.
+A group count that does not divide the core count has no such one-to-one mapping and runs slower.
 
-Channel counts should be a multiple of the interleave factor.
-The engine stores tensors channel-interleaved, and a channel dimension that is not a multiple of the interleave factor is padded out to one, leaving lanes unused.
-The width axis aligns to a 16-byte direct-memory-access granule, the same factor of 16 that governs the slice-tiling path.
-Interleave-aligned, power-of-two channel counts avoid silent padding.
-A fully-connected layer reaches the convolution datapath once it is rewritten as the equivalent one-by-one convolution ([listing](#lst:c17-interleave-conv)).
+Channel counts should be a multiple of the interleave factor because the engine stores tensors channel-interleaved.
+A channel dimension that is not a multiple of the interleave factor is padded out to one and leaves lanes unused.
+The width axis is aligned to a 16-byte direct-memory-access granule, whose factor of 16 also governs the slice-tiling path.
+For interleave-aligned, power-of-two channel counts, no silent padding occurs.
+A fully-connected layer runs on the convolution datapath once it is rewritten as the equivalent one-by-one convolution ([listing](#lst:c17-interleave-conv)).
 
 ```python
 # Tensor order is [N, D, C, H, W]; the engine stores it channel-interleaved
@@ -75,27 +88,32 @@ def linear_as_1x1_conv(x, W):
 
 Listing: Channel-interleaved tensor layout and a fully-connected layer rewritten as an equivalent one-by-one convolution. {#lst:c17-interleave-conv}
 
-Several mode constraints are family-gated and reject on the M1 specifically.
-The symmetric and reflect padding modes need the texture engine and are unavailable on the M1, where they decompose or are refused.
-A square-after-reduction fused mode is absent on the M1 and arrives on the A14.
-The texture-engine sampling operations, resize as a hardware sampler, crop-resize, resample, and affine, are absent on the M1 and arrive on the A14, and the trigonometric sine and cosine arrive on the A15.
+Several mode constraints are family-gated and lead to a rejection on the M1 specifically.
+The symmetric and reflect padding modes require the texture engine and are unavailable on the M1, where they are decomposed or refused.
+A square-after-reduction fused mode is absent on the M1 and first present on the A14.
+The texture-engine sampling operations (resize as a hardware sampler, crop-resize, resample, and affine) are likewise absent on the M1 and first present on the A14.
+The trigonometric sine and cosine are first present on the A15.
 
 ## Working-set rule
 
-The decisive size rule is the on-chip working set.
-A tensor that fits the on-chip static memory stays resident across the operation; a tensor that exceeds it splits into tiles that the engine streams one at a time.
-The working set is the 2 MB on-chip region, and the matrix-multiply path also bounds the output-channel footprint against a 64 KB kernel-memory budget, rejecting a matrix multiply whose output channels do not fit.
+The principal size rule is the on-chip working set.
+A tensor that fits in the on-chip static memory stays resident across the operation, whereas a tensor that exceeds this memory is split into tiles that the engine streams one at a time.
+The working set is the 2 MB on-chip region.
+The matrix-multiply path also bounds the output-channel footprint by a 64 KB kernel-memory budget and rejects a matrix multiply whose output channels do not fit.
 
 Tiling preserves the result.
-A reduction or transpose over an axis larger than the on-chip threshold switches to a tiled route at no change to the output, so the threshold is a performance boundary, not a correctness one.
-Where latency matters, keep a single operation's largest live operand under 2 MB.
-At fp16, 2 MB stores about $2^{21}/2 \approx 1.05 \times 10^{6}$ elements, so a square activation of side near 1024 is at the edge of the resident regime, and a larger one streams.
-This is the working-set input to the cost model in chapter 18, where the roofline relation turns the resident-versus-streaming split into a latency estimate.
+A reduction or transpose over an axis larger than the on-chip threshold switches to a tiled route with no change to the output.
+Thus, the threshold is a boundary in performance and not in correctness.
+Where latency matters, the largest live operand of a single operation should be kept under 2 MB.
+For fp16, 2 MB stores about $2^{21}/2 \approx 1.05 \times 10^{6}$ elements.
+As a result, a square activation with a side near 1024 is at the edge of the resident regime, and a larger activation is streamed.
+This threshold is the working-set input to the cost model in chapter 18, where the roofline relation converts the resident-versus-streaming split into a latency estimate.
 
 ## Validating shapes against the design rules
 
-The cost estimate reports the binding limit for each operation, so a shape violation or a working set above 2 MB shows before the program reaches the compiler.
-[Listing](#lst:c17-validate) walks every layer against the rank, extent, kernel, group, interleave, and working-set rules.
+The cost estimate reports the binding limit for each operation.
+Thus, a shape violation or a working set above 2 MB is visible before the program is passed to the compiler.
+[Listing](#lst:c17-validate) checks every layer against the rank, extent, kernel, group, interleave, and working-set rules.
 
 ```python
 # Tensor order is [N, D, C, H, W]; the engine stores it channel-interleaved.
@@ -138,13 +156,14 @@ for each layer in graph G:
 # Reshape any flagged layer before tuning; address pad/tile warnings where latency matters.
 ```
 
-Listing: Walking every layer of a graph against the design rules, flagging each reject and pad warning before the build. {#lst:c17-validate}
+Listing: A check of every layer of a graph against the design rules that flags each reject and pad warning before the build. {#lst:c17-validate}
 
-A graph that prints `validates` false, a working set above 2 MB, or nonzero channel padding is reshaped before any other tuning, because a rejected shape never reaches the silicon and a padded channel leaves lanes unused on every dispatch.
+A graph that prints `validates` false, a working set above 2 MB, or nonzero channel padding is reshaped before any other tuning.
+This is because a rejected shape is never run on the silicon and a padded channel leaves lanes unused on every dispatch.
 
 ## Reference: the per-operation design rules
 
-Every validator limit a model must satisfy is collected in [table](#tbl:c17-design-rules).
+Every validator limit that a model must satisfy is collected in [table](#tbl:c17-design-rules).
 
 | Constraint | Limit | Consequence if exceeded |
 | --- | --- | --- |
@@ -162,13 +181,13 @@ Every validator limit a model must satisfy is collected in [table](#tbl:c17-desi
 | Channel multiple of interleave | interleave-aligned | padded out, lanes unused |
 | On-chip working set | 2 MB | operand tiles and streams, no error |
 
-Table: The per-operation validator limits a model must satisfy, with each limit and the result of exceeding it. {#tbl:c17-design-rules}
+Table: Per-operation validator limits that a model must satisfy and the consequence of exceeding each. {#tbl:c17-design-rules}
 
 ## Reference: the per-operation validator envelopes
 
-The shape rules are enforced one operation at a time by a family of per-layer validators, the `_ANECValidate<Op>Layer` checkers the compiler runs as the back-end legalizer.
-There are 50 per-layer validators, and the same code runs both when a high-level model is segmented and when a hand-authored layer is compiled, so a validator that accepts a shape never drifts from the real compile outcome.
-For the operations a model presents most often, the binding constraint and the reject string read straight out of the `_ANECValidate<Op>Layer` family ([table](#tbl:c17-validators)).
+The shape rules are enforced one operation at a time by the 50 per-layer validators of the `_ANECValidate<Op>Layer` family, which the compiler runs as the back-end legalizer.
+The same code runs when a high-level model is segmented and when a hand-authored layer is compiled, so a validator that accepts a shape never diverges from the real compile outcome.
+For the operations that a model presents most often, the binding constraint and the reject string are read from the `_ANECValidate<Op>Layer` family ([table](#tbl:c17-validators)).
 
 | Operation | Validator | Binding constraint | Reject string |
 | --- | --- | --- | --- |
@@ -187,16 +206,18 @@ For the operations a model presents most often, the binding constraint and the r
 | Gather | `Gather` | index channel divisible by the interleave factor; on the M1 the software envelope requires data batch one, data depth one, index channel three, index width one, index depth one, and a gather-axes count of three | `"Cannot decompose layer on this architecture"` |
 | Reshape | `Reshape` | one input; element count preserved; rank at most 5 | `"Cannot reshape a tensor of rank > 5"` |
 
-Table: Per-operation validator constraints and reject strings, read from the `_ANECValidate<Op>Layer` family. {#tbl:c17-validators}
+Table: Per-operation validator constraints and reject strings read from the `_ANECValidate<Op>Layer` family. {#tbl:c17-validators}
 
-A validator that accepts a shape does not guarantee the operation compiles.
-A second class of operations passes the schema validator and then fails the code generator below it, the attested-is-not-reachable split of chapter 4.
-On the M1 the sort and dynamic-slice validators accept their inputs and the code generator rejects the lowering, and top-k compiles only outside a specific forbidden parameter band.
-The validator predicts schema reachability; only a compile-and-run on the target confirms an operation runs.
+A validator that accepts a shape does not guarantee that the operation compiles.
+A second class of operations passes the schema validator and fails in the code generator below it.
+This attested-is-not-reachable split is described in chapter 4.
+For the M1, the sort and dynamic-slice validators accept their inputs, but the code generator rejects the lowering.
+Top-k on the M1 compiles only outside a specific forbidden parameter band.
+The validator predicts schema reachability, whereas only a compile-and-run on the target confirms that an operation runs.
 
 ## Reference: the channel and divisibility rules
 
-[Table](#tbl:c17-divisibility) lists the layout and divisibility rules and what missing each costs.
+[Table](#tbl:c17-divisibility) lists the layout and divisibility rules and the consequence of violating each.
 
 | Rule | Constraint | Consequence |
 | --- | --- | --- |
@@ -206,6 +227,6 @@ The validator predicts schema reachability; only a compile-and-run on the target
 | Max-pool channel | input channel under the per-operation maximum-pool channel bound | a large-channel max-pool tiles |
 | Unicast channel | channel at most the unicast input-channel maximum for the broadcast-to-all-cores path | above it the operation takes the multicast lowering |
 
-Table: The layout and divisibility rules that separate a fast layer from a padded one, with the constraint and the consequence of missing it. {#tbl:c17-divisibility}
+Table: Layout and divisibility rules that separate a fast layer from a padded one, each with its constraint and the consequence of violating it. {#tbl:c17-divisibility}
 
-Depthwise convolution, where the group count equals the input channel count, lowers to the channelwise path and is exempt from the group-to-core preference.
+Depthwise convolution, for which the group count equals the input channel count, is lowered to the channelwise path and is exempt from the group-to-core preference.

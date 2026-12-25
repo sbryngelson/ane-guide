@@ -1,46 +1,56 @@
 # 13. Vision, convolution, and encoders
 
-> A 256-channel 3x3 convolution runs about 3.8 times faster than the GPU, at about 9 times the energy efficiency.
-> The engine also draws less absolute power on every workload class measured.
-> Serve encoders and embeddings on the engine below a batch of about 23, and a self-attention block below a batch of about 6.
-> Serve vision convolution on it at every batch.
-> On-engine image preprocessing arrives on the A14 generation and later; the M1 has no texture engine.
-> On the M1 and the A14, keep slice and crop source magnitudes below 4094 on the width axis or they saturate to infinity.
+> A 256-channel 3x3 convolution runs about 3.8 times faster on the engine than on the GPU and has about 9 times the energy efficiency.
+> The engine also draws less absolute power than the GPU for every workload class measured.
+> Encoders and embeddings should be served on the engine below a batch of about 23, and a self-attention block below a batch of about 6.
+> Vision convolution should be served on the engine at every batch.
+> On-engine image preprocessing is available on the A14 generation and later, whereas the M1 has no texture engine.
+> For the M1 and the A14, slice and crop source magnitudes must be kept below 4094 on the width axis or they saturate to infinity.
 
-Convolution and vision are the work the engine is built for.
-This chapter gives the measured economics of that work against the GPU, and the batch threshold below which encoder serving stays on the engine.
-It also covers the on-engine image preprocessing path and the family that gates it, and the model-construction rules that keep a vision or encoder model on the engine end to end.
+The engine is built for convolution and vision workloads.
+This chapter gives the measured speed and energy efficiency of these workloads relative to the GPU and the batch threshold below which encoder serving stays on the engine.
+The chapter also covers on-engine image preprocessing, the family that gates it, and the model-construction rules that keep a vision or encoder model on the engine end to end.
 
 ## Convolution datapath
 
-A 3x3 convolution at 256 channels runs about 3.8 times faster on the engine than the same kernel on the GPU, at about 9 times the energy efficiency per result [AppleCoreML].
+A 3x3 convolution at 256 channels runs about 3.8 times faster on the engine than the same kernel on the GPU and has about 9 times the energy efficiency per result [AppleCoreML].
 The advantage widens with depth.
-Stack sixteen 3x3 convolutions at 256 channels and the engine is about 2 times faster than the GPU at about 14.5 times its energy efficiency on the M1, the largest power difference in the M1 workload set.
-On the M5 it runs about 4.2 times faster at about 13 times the efficiency.
-A ResNet-18 forward pass runs about 6.1 times faster than the GPU reference and at about 11 times the energy efficiency per inference.
+For a stack of sixteen 3x3 convolutions at 256 channels, the M1 engine is about 2 times faster than the GPU and has about 14.5 times its energy efficiency.
+This stack has the largest power difference in the M1 workload set.
+For the same stack on the M5, the engine runs about 4.2 times faster at about 13 times the efficiency.
+A ResNet-18 forward pass runs about 6.1 times faster than the GPU reference and has about 11 times the energy efficiency per inference.
 
-Two properties of the datapath produce this.
-Winograd lowering is one.
-Any dense 3x3 stride-1 convolution with enough channels lowers to the F(2x2, 3x3) transform, which replaces 36 direct multiplies per 2x2 output tile with 16, a factor of about 2.25 reduction in multiplies.
-The compiler selects this path automatically for dense non-unicast 3x3 stride-1 layers and falls back to direct convolution otherwise, so a model written with 3x3 stride-1 layers gets the reduction without any annotation.
-A layer takes Winograd only with enough channels to amortize the transform, and a float kernel requires more than a non-float one; the full eligibility test, two tile sizes, and work-threshold derivation are in chapter 20.
-There is no accumulator widening tied to the transform; its precision safety rests entirely on that higher float work threshold.
-The engine's lower power draw is the other.
-On a large compute-bound matrix multiply the engine draws 4.4 W against the GPU's 32.5 W, a 4.0 times efficiency advantage that holds even on the matrix-multiply class where the GPU runs faster.
-Across the M1 workload set the engine runs at 2 to 14.5 times the GPU's energy efficiency, drawing less absolute power on every class measured.
+Winograd lowering and the lower power draw of the engine are the two datapath properties that produce these ratios.
+Any dense 3x3 stride-1 convolution with enough channels lowers to the F(2x2, 3x3) transform.
+This transform replaces the 36 direct multiplies per 2x2 output tile with 16, which reduces the multiplies by a factor of about 2.25.
+The compiler selects the transform automatically for dense non-unicast 3x3 stride-1 layers and uses direct convolution otherwise.
+Thus, a model written with 3x3 stride-1 layers gets the reduction without any annotation.
+Winograd is selected for a layer only when the layer has enough channels to amortize the transform, and a float kernel requires more than a non-float one.
+No accumulator widening is tied to the transform, and its precision safety depends only on this higher float work threshold.
+Chapter 20 gives the full eligibility test, the two tile sizes, and the derivation of the work threshold.
 
-The end-to-end convolution ceiling on the M1 is about 1.8 fp16 TFLOP/s at about 1.78 W, or about 643 GFLOP/s per watt under load.
-A 3x3 convolution at 256 channels and a 28 by 28 feature map reaches that peak: it runs in about 0.51 ms at about 1823 GFLOP/s.
-Throughput rises with spatial size as the fixed per-eval overhead amortizes, and the same 3x3 64-channel kernel runs at about 63 GFLOP/s at 16 by 16 and about 1102 GFLOP/s at 128 by 128.
+The second property is the lower power draw of the engine.
+For a large compute-bound matrix multiply, the engine draws 4.4 W and the GPU draws 32.5 W.
+The resulting efficiency advantage of 4.0 times holds even for the matrix-multiply class, where the GPU runs faster.
+Across the M1 workload set, the engine runs at 2 to 14.5 times the energy efficiency of the GPU and draws less absolute power for every class measured.
+
+For the M1, the end-to-end convolution ceiling is about 1.8 fp16 TFLOP/s at about 1.78 W, or about 643 GFLOP/s per watt under load.
+A 3x3 convolution at 256 channels and a 28 by 28 feature map runs at that peak in about 0.51 ms at about 1823 GFLOP/s.
+The throughput increases with spatial size because the fixed per-eval overhead is amortized.
+For spatial sizes of 16 by 16 and 128 by 128, the same 3x3 64-channel kernel runs at about 63 GFLOP/s and about 1102 GFLOP/s, respectively.
 
 ## MAC array and its tiling
 
 The engine is a fixed-geometry multiply array supplied by DMA engines that re-base per tile.
-On the M1 the array is four NE cores, read from the per-chip parameter table as a core count of 4, with each core a two-dimensional multiply tile backed by an accumulator file of 8 work-units.
-The compiler assigns output channels across the cores by a strided round-robin: channel $c$ is on core $c \bmod 4$, so the four cores are independent parallel slices and the scheduling granule is one output channel.
+For the M1, the array is the four NE cores that are read from the per-chip parameter table as a core count of 4.
+Each core is a two-dimensional multiply tile backed by an accumulator file of 8 work-units.
+The compiler assigns output channels across the cores by a strided round-robin in which channel $c$ is on core $c \bmod 4$.
+Thus, the four cores are independent parallel slices and the scheduling granule is one output channel.
 
-The parallelism is measured directly.
-Driving a single heavy convolution at each output-channel count in a back-to-back dispatch loop, where the per-dispatch overhead pins the dispatch rate constant, the sustained multiply rate rises in exact integer multiples with the number of cores active, as [table](#tbl:c13-core-scaling) records at one through four active cores.
+The parallelism is measured directly by running a single heavy convolution at each output-channel count in a back-to-back dispatch loop.
+The per-dispatch overhead of this loop holds the dispatch rate constant.
+The sustained multiply rate increases in exact integer multiples with the number of active cores.
+[Table](#tbl:c13-core-scaling) shows this rate for one through four active cores.
 
 | Output channels | Cores active ($c \bmod 4$) | Engine power, net | GMAC/s | Ratio to one core |
 | ---: | :---: | ---: | ---: | ---: |
@@ -49,21 +59,28 @@ Driving a single heavy convolution at each output-channel count in a back-to-bac
 | 3 | 3 | 831 mW | 11.4 | 3.00x |
 | 4 | 4 | 843 mW | 15.4 | 4.05x |
 
-Table: Per-core throughput and power scaling on the M1, measured at a fixed dispatch rate. {#tbl:c13-core-scaling}
+Table: Measured per-core throughput and power scaling for the M1 at a fixed dispatch rate. {#tbl:c13-core-scaling}
 
-The power rail steps about 10 to 11 mW per added core over an always-on floor near 800 mW, the floor being the base plus dispatch domain and each step one of the four independently power-gated compute domains turning on.
-Above four output channels the array fills more lanes inside the same four cores, and the rate keeps rising linearly while the dispatch rate stays floor-bound.
+The power rail increases by about 10 to 11 mW per added core above an always-on floor near 800 mW.
+The floor is the base plus dispatch domain, whereas each step is one of the four independently power-gated compute domains turning on.
+For more than four output channels, more lanes are filled inside the same four cores.
+The rate continues to increase linearly while the dispatch rate stays floor-bound.
 
 The compiler tiles output channels into output-channel groups sized to the accumulator file.
-The group size is about the 8-accumulator budget divided by the kernel-element count $k_w k_h k_d$, rounded down to a power of two and capped by a per-element byte budget of 32, 16, or 8 bytes depending on the weight format.
-A 3x3 convolution thus has about 9 times the per-channel accumulator pressure of a 1x1, so its group is about 9 times smaller and it needs more passes.
-The measured signature is a super-linear cost step: a 1x1 fp16 convolution doubles its per-layer cost once the output channel count crosses the accumulator file between about 192 and 256 channels.
-A 3x3 convolution reaches that pass-doubling threshold at fewer channels for the same reason.
-This is the mechanism that makes Winograd worth selecting for 3x3: cutting the effective kernel-element count enlarges the group and relieves the accumulator pressure the threshold makes visible.
+The group size is about the 8-accumulator budget divided by the kernel-element count $k_w k_h k_d$.
+This quotient is rounded down to a power of two and capped by a per-element byte budget that is 32, 16, or 8 bytes depending on the weight format.
+A 3x3 convolution thus has about 9 times the per-channel accumulator pressure of a 1x1 convolution.
+As a result, its group is about 9 times smaller and it needs more passes.
+The measured signature is a super-linear cost step.
+The per-layer cost of a 1x1 fp16 convolution doubles once the output channel count crosses the accumulator file between about 192 and 256 channels.
+For the same reason, the pass-doubling threshold of a 3x3 convolution is at fewer channels.
+This mechanism is why Winograd is worth selecting for a 3x3 convolution.
+A smaller effective kernel-element count enlarges the group and reduces the accumulator pressure that is visible as the threshold.
 
 ## Convolution variants and their lowering
 
-The convolution variants all map onto the same multiply array, and what differs is how the compiler tiles the weights and sets up the channel grouping, which [table](#tbl:c13-conv-variants) gives variant by variant.
+The convolution variants all map onto the same multiply array and differ in how the compiler tiles the weights and sets up the channel grouping.
+[Table](#tbl:c13-conv-variants) lists the lowering of each variant.
 
 | Variant | Lowering onto the datapath |
 | --- | --- |
@@ -74,9 +91,9 @@ The convolution variants all map onto the same multiply array, and what differs 
 | Grouped | native; the group count partitions the channel-to-core assignment, and runs best when the group count divides the channel count and the core count |
 | 3D convolution | capability present in the hardware parameter table but not reachable on the direct path; the compiler reports the operation as not implemented on every backend |
 
-Table: How each convolution variant lowers onto the multiply array on the M1. {#tbl:c13-conv-variants}
+Table: Lowering of each convolution variant onto the M1 multiply array. {#tbl:c13-conv-variants}
 
-The speed and efficiency advantage holds across the workload classes the engine is built for ([table](#tbl:c13-engine-vs-gpu)).
+The speed and efficiency advantage holds for the workload classes the engine is built for ([table](#tbl:c13-engine-vs-gpu)).
 
 | Workload | Engine vs GPU speed | Engine vs GPU efficiency |
 | --- | --- | --- |
@@ -87,30 +104,33 @@ The speed and efficiency advantage holds across the workload classes the engine 
 | Batched matrix multiply | faster below N of 2048 | more efficient at every batch size |
 | Single-sentence encoder | 4.4x faster | faster at low to moderate batch |
 
-Table: Engine versus GPU speed and efficiency across convolution, ResNet, matrix multiply, and encoder workloads. {#tbl:c13-engine-vs-gpu}
+Table: Engine speed and efficiency relative to the GPU for convolution, ResNet, matrix multiply, and encoder workloads. {#tbl:c13-engine-vs-gpu}
 
 ## Encoders and embeddings
 
-An encoder forward pass favors the engine at low to moderate batch on both latency and energy.
-A single-sentence encoder runs about 4.4 times faster than the GPU.
-A twelve-layer encoder forward runs about 1.5 times faster and at about 18 times the energy efficiency per inference.
-Short-sequence attention, a transformer block at sequence length 197, is at once the fastest, most efficient, and most accurate in fp16 on the engine, because its partial sums stay in range and the wide accumulator retains their precision.
+For low to moderate batch, an encoder forward pass has lower latency and energy on the engine than on the GPU.
+A single-sentence encoder runs about 4.4 times faster on the engine than on the GPU.
+A twelve-layer encoder forward pass runs about 1.5 times faster and at about 18 times the energy efficiency per inference.
+Short-sequence attention, here a transformer block at sequence length 197, is the fastest, most efficient, and most accurate in fp16 on the engine.
+This is because its partial sums stay in range and the wide accumulator retains their precision.
 
-Batch size moves the choice, because serving batches requests.
-The engine saturates near a batch of 1 while the GPU scales with batch, which produces a throughput crossover.
-On a true-batched encoder block the GPU overtakes the engine on throughput near a batch of 23, and on a self-attention block near a batch of 6.
+The choice of device depends on batch size because serving batches requests.
+A throughput crossover results because the engine saturates near a batch of 1 while the GPU scales with batch.
+The GPU throughput exceeds the engine throughput near a batch of 23 for a true-batched encoder block and near a batch of 6 for a self-attention block.
 The energy crossover is at a larger batch than the throughput crossover.
-On vision convolution serving the energy crossover never appears: the engine leads throughput by 3.6 to 5.7 times and energy by 6 to 10 times at every batch from 1 to 256.
-Above the encoder and self-attention crossovers the GPU is the throughput device.
+For vision convolution serving, the energy crossover never appears.
+The engine leads the GPU by 3.6 to 5.7 times in throughput and by 6 to 10 times in energy at every batch from 1 to 256.
+Above the encoder and self-attention crossovers, the GPU is the throughput device.
 
 ## On-engine image preprocessing
 
-Resize, crop-and-resize, grid sample, affine warp, and reflective or symmetric padding run on a single hardware sampling datapath, the texture engine, on the A14 generation and later [AppleVision].
-The datapath is a DMA-side sampler fused onto a layer: it reads a coordinate or box tensor through a fixed interleave and applies bilinear or nearest-neighbor interpolation in line with the convolution that consumes its output.
-The payoff is the elimination of a host preprocessing stage.
-Image dequantization and resize execute on the engine in the same program as the model, so the resampled tensor never makes a round trip to the host between the camera frame and the first convolution.
+For the A14 generation and later, resize, crop-and-resize, grid sample, affine warp, and reflective or symmetric padding run on a single hardware sampling datapath, the texture engine [AppleVision].
+This datapath is a DMA-side sampler fused onto a layer.
+The sampler reads a coordinate or box tensor through a fixed interleave and applies bilinear or nearest-neighbor interpolation in line with the convolution that consumes its output.
+The texture engine eliminates a host preprocessing stage because image dequantization and resize execute on the engine in the same program as the model.
+Thus, the resampled tensor is never sent to the host and back between the camera frame and the first convolution.
 
-One datapath backs a fixed set of front-end operations, each gated by the same parameter-table bool ([table](#tbl:c13-texture-ops)).
+This one datapath serves a fixed set of front-end operations that are each gated by the same parameter-table bool ([table](#tbl:c13-texture-ops)).
 
 | Operation | Bottoms | Lowering on the A14 and later |
 | --- | ---: | --- |
@@ -122,46 +142,47 @@ One datapath backs a fixed set of front-end operations, each gated by the same p
 | Reflective or symmetric padding | 1 | uses the texture-engine pad mode |
 | Hardware gather | 2 | uses the texture-engine index interleave path |
 
-Table: The texture-engine operation set and how each lowers on the A14 generation and later. {#tbl:c13-texture-ops}
+Table: Texture-engine operations and the lowering of each on the A14 generation and later. {#tbl:c13-texture-ops}
 
-The sampler reads its coordinate or box tensor through an interleave of 1, 2, 3, 4, or 8, set by the box-coordinate layout.
-A two-corner box such as `Y0X0Y1X1` selects interleave 4, an origin-and-size box selects 4, a two-coordinate point selects 2, and a full four-coordinate batched box selects the default 8.
-The sampling method is linear, that is bilinear, or nearest-neighbor, and the interpolation weights and the crop scale program two register arrays at the DMA-side sampler.
-On the M1 the whole set decomposes or rejects.
-Resize becomes a channelwise deconvolution for integer upsample or a transpose followed by a convolution otherwise, affine warp rejects outright with a not-supported-on-this-architecture diagnostic, and symmetric padding rejects.
-Gather routes through a limited software envelope that requires a gather-axis size of 3 and a batch and depth of 1.
+The box-coordinate layout sets the interleave of 1, 2, 3, 4, or 8 through which the sampler reads its coordinate or box tensor.
+A two-corner box such as `Y0X0Y1X1` selects interleave 4 and an origin-and-size box also selects 4.
+A two-coordinate point selects 2, whereas a full four-coordinate batched box selects the default 8.
+The sampling method is linear (that is, bilinear) or nearest-neighbor.
+Two register arrays at the DMA-side sampler are programmed with the interpolation weights and the crop scale.
 
-A single bool in the per-chip parameter table gates the capability, and that bool is zero on the M1.
-The gate is one bit with no finer per-operation granularity: crop-and-resize, resample, affine, native resize, the hardware gather index path, and reflective or symmetric padding all turn on together at the A14.
+For the M1, every operation in the set is decomposed or rejected.
+Resize becomes a channelwise deconvolution for integer upsample and a transpose followed by a convolution otherwise.
+Affine warp is rejected outright with a not-supported-on-this-architecture diagnostic, and symmetric padding is rejected.
+Gather is routed through a limited software envelope that requires a gather-axis size of 3 and a batch and depth of 1.
+
+The single bool in the per-chip parameter table that gates the capability is zero for the M1.
+The gate is one bit with no finer per-operation granularity.
+Thus, crop-and-resize, resample, affine, native resize, the hardware gather index path, and reflective or symmetric padding are all enabled together at the A14.
 
 The same gate has a precision caveat on the M1 and the A14.
-The crop and slice path applies a width-axis gain of 16, so a source value above 4094 on the width axis saturates to plus or minus infinity, while height, channel, and batch offsets stay free of the saturation.
-Chapter 3 derives the bound and chapter 19 gives the build-time guard.
-So keep slice and crop source magnitudes below 4094 on the width axis on the M1 and the A14.
-The A15 generation and later sampler avoids this saturation.
+The crop and slice path applies a width-axis gain of 16.
+As a result, a source value above 4094 on the width axis saturates to plus or minus infinity, while height, channel, and batch offsets do not saturate.
+The bound is derived in chapter 3 and the build-time guard is given in chapter 19.
+Slice and crop source magnitudes should thus be kept below 4094 on the width axis for the M1 and the A14.
+The sampler of the A15 generation and later avoids this saturation.
 
 ## Keeping the model on the engine
 
-The datapath runs best with a small set of model-construction choices.
+The datapath runs best for a small set of model-construction choices.
 
-- Prefer 3x3 stride-1 dense convolutions over 5x5 or strided forms where the
-  model allows, so the Winograd path is taken and each layer gets the factor of
-  about 2.25 multiply reduction.
-- Keep the largest single per-layer operand at or below the 2 MB on-chip working
-  set. A convolution whose live tiles exceed 2 MB is tiled and streamed from
-  DRAM, which adds transfer traffic and moves the layer off the compute ceiling.
-- Fuse the whole graph into one program so the about 0.23 ms per-eval dispatch
-  floor on the M1 is paid once rather than per layer. A fixed-iteration stencil
-  fused as one graph amortizes that floor across every step.
-- Fold normalization and activation into the convolution. Per-output-channel
-  scale and bias and a fused nonlinearity run on the convolution output at no additional cost,
-  so a batch-normalization or a clamped activation after a convolution adds no
-  separate dispatch.
-- Serve encoders below the batch threshold of the previous section, and keep
-  preprocessing on the engine only on the A14 and later, where the texture
-  engine is present.
+- Prefer 3x3 stride-1 dense convolutions over 5x5 or strided forms where the model allows.
+  Winograd is then selected and each layer gets the reduction in multiplies by a factor of about 2.25.
+- Keep the largest single per-layer operand at or below the 2 MB on-chip working set.
+  A convolution whose live tiles exceed 2 MB is tiled and streamed from DRAM, which adds transfer traffic and moves the layer off the compute ceiling.
+- Fuse the whole graph into one program so that the about 0.23 ms per-eval dispatch floor of the M1 is incurred once instead of once per layer.
+  A fixed-iteration stencil fused as one graph amortizes that floor across every step.
+- Fold normalization and activation into the convolution.
+  Per-output-channel scale and bias and a fused nonlinearity run on the convolution output at no additional cost.
+  A batch-normalization or a clamped activation after a convolution then adds no separate dispatch.
+- Serve encoders below the batch threshold of the previous section.
+  Keep preprocessing on the engine only for the A14 and later, where the texture engine is present.
 
-The native convolution backend operation records its geometry in a fixed set of attributes ([listing](#lst:c13-conv-backend)).
+The geometry of the native convolution backend operation is stored in a fixed set of attributes ([listing](#lst:c13-conv-backend)).
 
 ```mlir
 anec.convolution(%input, %weights, %bias) {
@@ -176,20 +197,22 @@ anec.convolution(%input, %weights, %bias) {
 
 Listing: The native convolution backend operation and the geometry attributes the compiler reads to tile a layer onto the multiply array. {#lst:c13-conv-backend}
 
-The encoder paths and the convolution weight gradient both reduce to the matrix-multiply backend operation ([listing](#lst:c13-matmul-backend)).
+Encoders and the convolution weight gradient both reduce to the matrix-multiply backend operation ([listing](#lst:c13-matmul-backend)).
 
 ```mlir
 anec.matmul(%lhs, %rhs) { transpose_lhs, transpose_rhs }  // depth D must be 1 on both operands
 ```
 
-Listing: The matrix-multiply backend operation, which holds its contraction direction in two transpose attributes rather than a fixed operand order. {#lst:c13-matmul-backend}
+Listing: The matrix-multiply backend operation, whose contraction direction is set by two transpose attributes instead of a fixed operand order. {#lst:c13-matmul-backend}
 
-A trainable convolution lowers its forward and its data gradient onto the native convolution and deconvolution operations, and its weight gradient through an image-to-column expansion into this matrix multiply, because the hardware cross-correlation operation is single-channel only and cannot serve the multi-channel weight gradient directly.
+The forward pass and the data gradient of a trainable convolution are lowered onto the native convolution and deconvolution operations.
+The weight gradient is lowered through an image-to-column expansion into this matrix multiply.
+This is because the hardware cross-correlation operation is single-channel only and cannot serve the multi-channel weight gradient directly.
 
 ## Fitting a convolution or encoder block on the engine
 
-A vision or encoder block stays on the engine when its layers take the Winograd path, its working set fits on chip, and the whole graph compiles as one program.
-[Listing](#lst:c13-fit-block) applies those conditions in order to a two-stage 3x3 block.
+A vision or encoder block stays on the engine when Winograd is selected for its layers, its working set fits on chip, and the whole graph compiles as one program.
+[Listing](#lst:c13-fit-block) applies these conditions in sequence to a two-stage 3x3 block.
 
 ```python
 # Fit a convolution or encoder block on the engine as one fused program.
@@ -232,7 +255,7 @@ Listing: Fitting a convolution or encoder block on the engine as one fused progr
 
 ## Reference: convolution and encoder economics on the M1
 
-The constants below cover the GPU speed ratios, the datapath geometry, and the batch thresholds ([table](#tbl:c13-reference)).
+[Table](#tbl:c13-reference) lists the constants for the GPU speed ratios, the datapath geometry, and the batch thresholds.
 
 | Constant | M1/H13 value |
 | --- | ---: |
