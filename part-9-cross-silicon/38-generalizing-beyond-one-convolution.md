@@ -5,7 +5,7 @@
 > For one convolution, an H13 file and an H17s file differ in the register program in `__text`, in one symbol-table constant, and in the target string.
 > The H17s program is 472 to 480 bytes, whereas the H13 program is 628 bytes.
 > A generator reproduces the H17s program byte for byte at three channel counts, though the window layout of this program is not decoded.
-> The decoded H13 operations use a few program layouts, from which 32 operations are rebuilt byte-exact by a selector, a scale word, or a lookup table.
+> The decoded H13 operations use a few program layouts, and a selector, a scale word, or a lookup table rebuilds 32 of them byte-exact, most at the captured shape only.
 
 The statements of this chapter have one of three statuses.
 A measured statement comes from a byte-by-byte comparison of programs that the compiler produced on an M1 Pro (H13) or an M5 Pro (H17s).
@@ -71,7 +71,7 @@ For the square convolutions with C = 16, 32, 48, 64, 80, 96, 112 and 128 channel
 For the two off-diagonal convolutions, 16 to 32 channels and 32 to 16 channels, the `__kern_0` digests match under the two compilers.
 The kernel symbol of the 16-to-32 convolution equals the value that a reimplementation of the kernel hash (chapter 37) predicts.
 For 32 input and 16 output channels, the `__kern_0` digest equals the digest of the raw weights, because that shape packs in plain C order.
-The other orientation is reordered (chapter 37).
+The weights for 16 input and 32 output channels are reordered (chapter 37).
 
 This compiler update changes neither the container, the weights, the hash nor the `__text` of the programs that were compared.
 
@@ -326,7 +326,7 @@ The field read by `GetCommonTaskType` selects the operation within the one descr
 
 ## Operation catalog
 
-The decode that chapter 37 applies to a convolution covers the other operations that the ANE runs.
+The decode procedure of chapter 37 is applied here to 32 operations.
 ANECompiler defines 51 `ANEC*LayerDesc` operations.
 The ANEForge runtime [ANEForge2026] exposes 111 native operations on H13, in 68 families keyed by kernel and status.
 [Table](#tbl:c38-catalog) names 50 descriptors by group.
@@ -348,7 +348,7 @@ Some operations are gated on H13.
 The operations `identity` and `cast` compile only inside a graph and not alone.
 For H13, the compiler also accepts `pad` with zero fill only and `l2_pool` with a kernel of 2 only.
 It rejects the windowed form of `slice_update` and every shape of `gather_along_axis`.
-These are limits of the operation envelope and not of the decode.
+The compiler sets these limits, and the decode does not.
 
 ## Layouts and windows
 
@@ -426,7 +426,7 @@ The held-out 64 x 64 shape, for which `15*bs` is 69120, overflowed this width.
 Since the ramp fields are 32-bit registers, the generator widens a ramp field to four bytes whenever the four-byte formula still matches every capture.
 After this change, the leave-one-out test is byte-exact for all eight shapes.
 
-Operations that share a layout differ only in a small selector, so a family is one emitter ([table](#tbl:c38-families)).
+Operations that share a layout differ in a selector field or a table, so a family is one emitter ([table](#tbl:c38-families)).
 
 | Family | Operations | Shared | Per-operation difference | Byte-exact |
 | --- | --- | --- | --- | --- |

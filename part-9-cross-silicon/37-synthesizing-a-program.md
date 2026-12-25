@@ -1,6 +1,6 @@
 # 37. Synthesizing a program
 
-> A complete runnable program for one convolution on the M1 family (H13) can be built from the layer shape and the weights, without the compiler.
+> For stride 1 and an input width of 16, a runnable program for one convolution on the M1 family (H13) is built from the layer shape, the weights, and one compiled skeleton.
 > The container is constant or closed-form in the shape, the weights are a permutation into 16 banks, and each kernel name is the SHA-256 of a fixed descriptor.
 > Of the 628 bytes of the register program, 486 are identical for C = 16, 32 and 64, and the fields that change have formulas at stride 1 and an input width of 16.
 > The compiler's execution-time estimate in one header byte is approximated here, and a wrong value does not change the output.
@@ -138,7 +138,7 @@ Here, `boff[b]` is the sum of the strides of the banks before `b`, and `local` i
 For Cout a multiple of 16, every bank has `q` channels and the rule reduces to [listing](#lst:c37-pack).
 Otherwise, the banks have two sizes.
 For Cin = Cout = 24, the first eight banks store two channels with a stride of 896 bytes and the last eight store one channel with a stride of 448 bytes.
-The section is then 10,752 bytes.
+For Cin = Cout = 24, the section is 10,752 bytes.
 The kernel is thus not padded to 16 channels, since padding C = 24 to 32 would give 18,432 bytes.
 
 The square rule reproduces the compiled `__kern_0` by SHA-256 for C = 16, 32, 48 and 64.
@@ -152,7 +152,7 @@ The factor 2 in the bank stride is fixed at fp16, since the ANEForge runtime [AN
 
 ## Register program
 
-The `__text` of a single convolution on H13 is 628 bytes, a 40-byte header followed by seven runs of hardware register values.
+The `__text` of a single convolution on H13 is a 40-byte header followed by seven runs of hardware register values, 628 bytes in total.
 
 ### Header and register windows
 
@@ -160,7 +160,7 @@ A debugger session attached to the compile service on the H13 machine recorded t
 `FillTextSection<7u>` calls `DumpTask<7u>`, and every register word is emitted through `ZinRegisterPacking::ProcessRegisters`.
 One call takes `count` consecutive registers, in which register `i` has the address `baseAddr + 4*i`.
 Thus, each value word of `__text` is one hardware register value.
-The capture recorded 49 calls, six sizing passes over the seven windows and one emit pass.
+The 49 recorded calls are six sizing passes over the seven windows and one emit pass.
 
 A *window* is one header word followed by `count` value words, and its header word is `((count - 1) * 4) << 24 | baseAddr`.
 For windows 2 to 7, the values are a slice of the descriptor `ZinAneTdHw_v7`, which the table abbreviates as `tdhw`.
@@ -293,7 +293,7 @@ byte = min(0xffff, trunc(X)),   X = layer[0x1e0] = 1000 * CalculatePerformance(l
 Listing: The perf byte as the truncated and clamped estimate `X` of the perf model (decompile-derived). {#lst:c37-perfdef}
 
 The pass `ZinAnnotateTDExecutionTime` stores `X`, and `CalculateExeCycles` truncates it and clamps the result to 0xffff.
-The code-generation statistics fold the value by maximum, and `FillTextSection<7u>` writes the result to `__text` 0x04.
+The maximum of the value over tasks is kept in the code-generation statistics, and it folds the value by maximum, and `FillTextSection<7u>` writes the result to `__text` 0x04.
 For a program with one task, the byte is thus the estimate of that task.
 The same byte is stored at command 7 offset 0x880 of the container.
 
@@ -428,7 +428,7 @@ It writes the `__text` from [table](#tbl:c37-gen), the weights from [listing](#l
 The symbol addresses, the two tensor descriptors and the load-command fields are written from [listing](#lst:c37-addr) and [listing](#lst:c37-fields).
 
 For C in {16, 32, 48, 64}, the SHA-256 of the generated file is identical to that of the compiled file (measured).
-One region is copied from the compiled file and not generated, namely the `-i` and `-o` path strings in the ANEC metadata of command 10.
+The `-i` and `-o` path strings in the ANEC metadata of command 10 are copied from the compiled file and not generated.
 These strings contain a hash of the build input and a temporary suffix `.tmp.<pid>_<n>` that differs on every compile.
 A builder writes other paths there.
 
@@ -480,7 +480,7 @@ The runs are listed in [table](#tbl:c37-runs).
 
 Table: Hardware runs of self-built and edited programs (measured). {#tbl:c37-runs}
 
-The doubled-weight runs show that the weight placement is correct on hardware and not only equal to the compiled bytes.
+The doubled-weight runs show that the hardware reads the packed banks and not only equal to the compiled bytes.
 
 Injection also separates the bytes that the hardware needs from those that it tolerates.
 A wrong L2 stride (0x1ec, 0x1f0 to 0x1f8) faults at execution with `execute_sync` error 11.
