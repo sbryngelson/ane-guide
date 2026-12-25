@@ -1,36 +1,39 @@
 # Appendix A. Operation-by-device matrix
 
-> This appendix is the full per-operation, per-family status reference behind chapter 4.
-> Read down a family column to see what compiles and runs on that chip, and read the status marks and note for the gate and the route.
+> This appendix is the complete per-operation, per-family status reference for chapter 4.
+> Each family column shows the operations that compile and run on that chip.
+> The status mark and the note of each row identify the gate and the route for that operation.
 
-Each row is one intermediate-language operation, grouped by operation class, with its status on each Mac engine family from the M1 through the M5.
-Chapter 4 summarizes this table; the cells here are the reference.
+Each row of the tables, which are grouped by operation class, lists the status of one intermediate-language operation on each Mac engine family from the M1 through the M5.
+The cells here are the reference for the summary in chapter 4.
 
-The status marks are fixed:
+The status marks are fixed and are defined as follows.
 
-- Native: the operation compiles and runs on that family on the direct engine path.
-- Family-gated: no path on the listed family, native from the family named in the note.
-- Bridge: reachable only through a decompose, software fallback, or compiler-internal route, never as a standalone code-generated operation.
-- No path: rejected on every family from the M1 through the M5, computed off-engine.
+- A *Native* operation compiles and runs on that family on the direct engine path.
+- A *Family-gated* operation has no path on the listed family and is native from the family named in the note.
+- A *Bridge* operation is reachable only through a decompose, software fallback, or compiler-internal route and never as a standalone code-generated operation.
+- A *No path* operation is rejected on every family from the M1 through the M5 and is computed off-engine.
 
 The family columns are M1 (H13, A13), M2 (H14, A14), M3 (H15, A15), and M4 and M5 (H16 and H17s, A16 and A17).
-The A11 and A12 engines are below the floor that runs any of this vocabulary and are out of scope for the table.
+The A11 and A12 engines are below the floor that runs any of this vocabulary and are excluded from the tables.
 
 The M1, M2, and M5 columns are measured on physical silicon.
-The M3 column and the M4 part of the merged M4 and M5 column are decompile-derived predictions from the per-chip tables, so a per-cell status there is itself a prediction.
+The M3 column and the M4 part of the merged M4 and M5 column are decompile-derived predictions from the per-chip tables.
+Thus, each cell status in those columns is a prediction.
 
-The table covers the 187 intermediate-language operations the compiler exposes.
-Of these, about 108 are native on the M1: the full elementwise, compare, activation, convolution, pooling, structural, and quantization vocabulary, plus the reduction, normalization, softmax, square-root family, fused attention, tile, and space-channel set.
-Nine need the M2 or later: the texture-engine operations (crop-resize, resample, affine, hardware gather) and the rank and sort bridge (top-k, sort, dynamic slice).
-Four need the M3 or later: native `sin` and `cos`, the hardware random generator, and the whole-tensor argument reductions on the intermediate-language route.
-Thirty-seven are rejected on every family and decompose on the host.
-About twenty-four are compiler-internal: mapped but with no observed standalone code generation, reachable only inside a wrapping construct.
+The tables cover the 187 intermediate-language operations that the compiler exposes.
+About 108 of these operations are native on the M1.
+This M1-native set contains the full elementwise, compare, activation, convolution, pooling, structural, and quantization vocabulary and the reduction, normalization, softmax, square-root family, fused attention, tile, and space-channel set.
+The texture-engine operations (crop-resize, resample, affine, hardware gather) and the rank and sort bridge (top-k, sort, dynamic slice) are the nine operations that need the M2 or later.
+Four operations need the M3 or later, namely native `sin` and `cos`, the hardware random generator, and the whole-tensor argument reductions on the intermediate-language route.
+Thirty-seven operations are rejected on every family and are decomposed on the host.
+About twenty-four operations are compiler-internal, meaning that they are mapped with no observed standalone code generation and are reachable only inside a wrapping construct.
 
 ## Per-chip numeric limits
 
-The status of an operation is one axis; the numeric envelope it runs in is the other.
-That envelope was measured from the live compiler across the five capability tiers, by calling every per-architecture parameter constructor on a single M1; a dash in [table](#tbl:apa-numeric-limits) marks an unsupported value.
-The `older` column is the pre-A13 legacy targets the compiler still has parameter tables for, below the floor of the operation-status table above.
+Each operation runs within a numeric envelope in addition to its status.
+This envelope was measured from the live compiler across the five capability tiers by calling every per-architecture parameter constructor on a single M1.
+The `older` column contains the pre-A13 legacy targets, which are below the floor of the operation-status tables and for which the compiler still has parameter tables.
 
 | Limit | older | M1, A13 | A14 | A15 | A16, M5 |
 | --- | --- | --- | --- | --- | --- |
@@ -59,16 +62,17 @@ The `older` column is the pre-A13 legacy targets the compiler still has paramete
 | activation-LUT budget | 150 B | 86 B | 86 B | 86 B | 86 B |
 | context-switch live-tensor limit | 2 | 2 | ∞ | ∞ | ∞ |
 
-Table: The per-chip numeric limits of the engine, measured from the live compiler across the five capability tiers. {#tbl:apa-numeric-limits}
+Table: Per-chip numeric limits of the engine, measured from the live compiler across the five capability tiers. {#tbl:apa-numeric-limits}
 
-Four generational dividing lines run through it.
-The M1 adds the depth and three-dimensional axis and every reduction-class operation, and the texture engine arrives with the A14.
-At the A15 the reduction-to-transpose threshold rises from 192 to 384 and trigonometry goes native.
-The A16 then quadruples the maximum tensor and transpose dimensions from 16384 to 65536.
+The limits change at four generations.
+The M1 adds the depth and three-dimensional axis and every reduction-class operation.
+The texture engine is first present on the A14.
+For the A15, the reduction-to-transpose threshold increases from 192 to 384 and trigonometry becomes native.
+The maximum tensor and transpose dimensions quadruple from 16384 to 65536 on the A16.
 
 ## Convolution, matrix multiply, and pooling
 
-[Table](#tbl:apa-conv-matmul-pool) lists the convolution, matrix-multiply, and pooling operations with their per-family status and the lowering note for each.
+[Table](#tbl:apa-conv-matmul-pool) lists the per-family status and the lowering note of each convolution, matrix-multiply, and pooling operation.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -90,13 +94,13 @@ The A16 then quadruples the maximum tensor and transpose dimensions from 16384 t
 | `ne_bypass` | Bridge | Bridge | Bridge | Bridge | Private engine-lane bypass unit, compiler-internal |
 | `scaled_dot_product_attention` | Native | Native | Native | Native | Runs on the matmul and softmax path, not texture-gated |
 
-Table: Convolution, matrix-multiply, and pooling operations by device family. {#tbl:apa-conv-matmul-pool}
+Table: Status of the convolution, matrix-multiply, and pooling operations for each device family. {#tbl:apa-conv-matmul-pool}
 
-The `ne_` and `pe_` rows are private engine-lane and planar-engine unit selections of the same convolution, matrix-multiply, pooling, and elementwise atoms, not separate operations.
+The `ne_` and `pe_` rows are the private engine-lane and planar-engine unit selections of the same convolution, matrix-multiply, pooling, and elementwise atoms and are not separate operations.
 
 ## Normalization
 
-Every normalization operation is native from the M1 onward ([table](#tbl:apa-norm)).
+Every normalization operation in [table](#tbl:apa-norm) is native from the M1 onward.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -106,11 +110,11 @@ Every normalization operation is native from the M1 onward ([table](#tbl:apa-nor
 | `l2_norm` | Native | Native | Native | Native | |
 | `local_response_norm` | Native | Native | Native | Native | Measured on the M1 |
 
-Table: Normalization operations by device family. {#tbl:apa-norm}
+Table: Status of the normalization operations for each device family. {#tbl:apa-norm}
 
 ## Elementwise arithmetic
 
-Across the elementwise arithmetic set, only `mod` takes no engine path ([table](#tbl:apa-elementwise)).
+Only `mod` has no engine path in the elementwise arithmetic set ([table](#tbl:apa-elementwise)).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -130,11 +134,11 @@ Across the elementwise arithmetic set, only `mod` takes no engine path ([table](
 | `mod` | No path | No path | No path | No path | Decompose on host |
 | `cumsum` | Native | Native | Native | Native | Native through a curated runtime path, not the standard compile path; M1 measured |
 
-Table: Elementwise arithmetic operations by device family. {#tbl:apa-elementwise}
+Table: Status of the elementwise arithmetic operations for each device family. {#tbl:apa-elementwise}
 
 ## Comparison and logical
 
-The bitwise-logical operations decompose on the host, as the status columns of [table](#tbl:apa-compare-logical) show.
+The status columns of [table](#tbl:apa-compare-logical) show that the bitwise-logical operations are decomposed on the host.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -150,11 +154,11 @@ The bitwise-logical operations decompose on the host, as the status columns of [
 | `logical_or` | No path | No path | No path | No path | Decompose through maximum on host |
 | `logical_xor` | No path | No path | No path | No path | Decompose through not-equal on host |
 
-Table: Comparison and logical operations by device family. {#tbl:apa-compare-logical}
+Table: Status of the comparison and logical operations for each device family. {#tbl:apa-compare-logical}
 
 ## Activations
 
-The activations are native on every family, most of them lookup-table backed ([table](#tbl:apa-activations)).
+The activations, most of which are lookup-table backed, are native on every family ([table](#tbl:apa-activations)).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -186,11 +190,11 @@ The activations are native on every family, most of them lookup-table backed ([t
 | `floor` | Native | Native | Native | Native | Lookup-table |
 | `round` | Native | Native | Native | Native | Round-to-nearest lookup-table |
 
-Table: Activation operations by device family. {#tbl:apa-activations}
+Table: Status of the activation operations for each device family. {#tbl:apa-activations}
 
 ## Reduction
 
-Among the reductions, `reduce_argmin` is gated and `reduce_prod` takes no path ([table](#tbl:apa-reduction)).
+Of the reductions in [table](#tbl:apa-reduction), `reduce_argmin` is gated and `reduce_prod` has no path.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -207,13 +211,14 @@ Among the reductions, `reduce_argmin` is gated and `reduce_prod` takes no path (
 | `reduce_argmin` | Bridge | Bridge | Native | Native | Per-axis argmin; the intermediate-language route is gated to the M3, the bridge route works on the M1 and M2 |
 | `reduce_prod` | No path | No path | No path | No path | Decompose through log-sum-exp on host |
 
-Table: Reduction operations by device family. {#tbl:apa-reduction}
+Table: Status of the reduction operations for each device family. {#tbl:apa-reduction}
 
-The whole-tensor argument reductions `global_argmax` and `global_argmin` follow the same gate as `reduce_argmin`: native on the intermediate-language route from the M3, reachable through the bridge on the M1.
+The whole-tensor argument reductions `global_argmax` and `global_argmin` have the same gate as `reduce_argmin`.
+Both are native on the intermediate-language route from the M3 and reachable through the bridge on the M1.
 
 ## Data movement and structural
 
-The data-movement and structural operations are the largest class, spanning reshape, slice, gather, scatter, and the space-channel set ([table](#tbl:apa-data-movement)).
+The data-movement and structural operations, which include reshape, slice, gather, scatter, and the space-channel set, form the largest class ([table](#tbl:apa-data-movement)).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -256,11 +261,11 @@ The data-movement and structural operations are the largest class, spanning resh
 | `shape` | No path | No path | No path | No path | Static-shape graphs only |
 | `sliding_windows` | No path | No path | No path | No path | Decompose on host |
 
-Table: Data-movement and structural operations by device family. {#tbl:apa-data-movement}
+Table: Status of the data-movement and structural operations for each device family. {#tbl:apa-data-movement}
 
 ## Image, resize, and texture
 
-[Table](#tbl:apa-image-texture) gives the image, resize, and texture operations, gated to the texture engine from the A14 with software fallbacks on the M1.
+The image, resize, and texture operations in [table](#tbl:apa-image-texture) are gated to the texture engine from the A14 and have software fallbacks on the M1.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -277,11 +282,11 @@ Table: Data-movement and structural operations by device family. {#tbl:apa-data-
 | `gamma` | Bridge | Bridge | Bridge | Bridge | Image-signal operation, compiler-internal |
 | `degamma` | Bridge | Bridge | Bridge | Bridge | Image-signal operation, compiler-internal |
 
-Table: Image, resize, and texture operations by device family. {#tbl:apa-image-texture}
+Table: Status of the image, resize, and texture operations for each device family. {#tbl:apa-image-texture}
 
 ## Quantization and dtype
 
-For the quantization and dtype operations the per-family streaming gates are carried in the note column of [table](#tbl:apa-quant-dtype).
+For the quantization and dtype operations, the per-family streaming gates are listed in the note column of [table](#tbl:apa-quant-dtype).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -297,7 +302,7 @@ For the quantization and dtype operations the per-family streaming gates are car
 | `constexpr_sparse_to_dense` | Native | Native | Native | Native | Sparse streams natively from the M1 |
 | `constexpr_cast` | No path | No path | No path | No path | Rejected on every family |
 
-Table: Quantization and dtype operations by device family. {#tbl:apa-quant-dtype}
+Table: Status of the quantization and dtype operations for each device family. {#tbl:apa-quant-dtype}
 
 ## Attention, control flow, and state
 
@@ -315,11 +320,11 @@ The state pair is native and the control-flow operations are compiler-internal (
 | `while_loop` | Bridge | Bridge | Bridge | Bridge | No standalone code generation; unroll on host |
 | `call` | Bridge | Bridge | Bridge | Bridge | Inlined |
 
-Table: Attention, control-flow, and state operations by device family. {#tbl:apa-attn-control-state}
+Table: Status of the attention, control-flow, and state operations for each device family. {#tbl:apa-attn-control-state}
 
 ## Recurrent cells
 
-No recurrent cell takes an engine path; each unrolls on the host ([table](#tbl:apa-recurrent)).
+The recurrent cells have no engine path and are unrolled on the host ([table](#tbl:apa-recurrent)).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -327,11 +332,11 @@ No recurrent cell takes an engine path; each unrolls on the host ([table](#tbl:a
 | `lstm` | No path | No path | No path | No path | Unroll on host |
 | `rnn` | No path | No path | No path | No path | Unroll on host |
 
-Table: Recurrent-cell operations by device family. {#tbl:apa-recurrent}
+Table: Status of the recurrent-cell operations for each device family. {#tbl:apa-recurrent}
 
 ## Trigonometric, special, and math
 
-`sin` and `cos` go native from the M3, and `atan` is the one M1-native primitive ([table](#tbl:apa-trig-math)).
+The `sin` and `cos` operations are native from the M3, whereas `atan` is the one M1-native primitive ([table](#tbl:apa-trig-math)).
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -350,11 +355,11 @@ Table: Recurrent-cell operations by device family. {#tbl:apa-recurrent}
 | `cost_volume` | Bridge | Bridge | Bridge | Bridge | Reachable through the bridge route, measured on the M1 |
 | `matrix_decomposition` | Bridge | Bridge | Bridge | Bridge | No observed code generation |
 
-Table: Trigonometric, special, and math operations by device family. {#tbl:apa-trig-math}
+Table: Status of the trigonometric, special, and math operations for each device family. {#tbl:apa-trig-math}
 
 ## Detection and sampling
 
-[Table](#tbl:apa-detection-sampling) gives the detection and sampling operations, the rank and sort bridge gated to the M2 and the random and tensor-list operations off-engine.
+Among the detection and sampling operations in [table](#tbl:apa-detection-sampling), the rank and sort bridge is gated to the M2 and the random and tensor-list operations are off-engine.
 
 | Operation | M1 (A13) | M2 (A14) | M3 (A15) | M4, M5 (A16, A17) | Note |
 | ------------------------ | :--------: | :--------: | :--------: | :--------: | ------------------------------ |
@@ -372,4 +377,4 @@ Table: Trigonometric, special, and math operations by device family. {#tbl:apa-t
 | `list_write` | No path | No path | No path | No path | Tensor-list operation |
 | `make_list` | No path | No path | No path | No path | Tensor-list operation |
 
-Table: Detection and sampling operations by device family. {#tbl:apa-detection-sampling}
+Table: Status of the detection and sampling operations for each device family. {#tbl:apa-detection-sampling}

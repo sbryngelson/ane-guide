@@ -1,16 +1,19 @@
 # 34. Cross-silicon targets
 
-> The compiler builds 28 architecture targets, one per silicon profile, under the fixed relation $M(n) \rightarrow H(n+12)$.
-> A suffix letter selects the NE-core count, and the operation surface stops expanding at A15, so the surface measured on the M5 is the surface for everything above it.
-> A device's runtime architecture string is a separate identifier from the compiler target name.
-> A resolver-derived board-type sequence maps every shipping chip onto its generation.
+> The compiler builds one architecture target for each of 28 silicon profiles under the fixed relation $M(n) \rightarrow H(n+12)$.
+> A suffix letter on the target name selects the NE-core count.
+> The operation surface stops expanding at A15.
+> Thus, the surface measured on the M5 is the surface of every target above it.
+> The runtime architecture string of a device and the compiler target name are separate identifiers.
+> A board-type sequence derived from the resolver maps every shipping chip to its generation.
 
-The compiler that builds for the Apple Neural Engine has 28 architecture targets, one per silicon profile it knows how to construct.
-Each target is a named hardware-abstraction-layer table the compiler builds by calling one per-architecture constructor, `ZinIrHal<T>::GetParams()`, and calling every constructor on a single host recovers the full set regardless of which chip runs it.
+The Apple Neural Engine compiler has 28 architecture targets, one for each silicon profile that it can construct.
+Each target is a named hardware-abstraction-layer table that is built by the per-architecture constructor `ZinIrHal<T>::GetParams()`.
+Thus, the full set is recovered on a single host of any chip by calling every constructor.
 
 ## Full set
 
-[Table](#tbl:c34-targets) gives all 28 targets.
+[Table](#tbl:c34-targets) lists the 28 targets.
 
 | Target | Silicon and class | NE cores |
 | --- | --- | --- |
@@ -38,22 +41,27 @@ Each target is a named hardware-abstraction-layer table the compiler builds by c
 | `M11` | small embedded ANE | 1 |
 | `U1`, `U2`, `U3` | reference, not silicon | 4 |
 
-Table: The 28 compiler targets, each with its silicon class and decoded NE-core count. {#tbl:c34-targets}
+Table: The 28 compiler targets with the silicon class and the decoded NE-core count of each. {#tbl:c34-targets}
 
-The names fall into four groups: the H-architecture targets that stand for shipping A-series and M-series silicon, the pre-A13 legacy targets, a single small embedded profile, and three reference targets that are not silicon at all.
-A suffix letter selects the NE-core count within a generation, which the compiler decodes from the core-count field at hardware-abstraction-layer offset `0x238`.
-The base name is 4 cores, the suffix `g` is 8, `s` is 16, `c` is 32, and `d` is 64, while `M9` and `M11` are single-core.
-`H17s` is thus the 16-core Pro-class part that is the M5, and `H17d` is the 64-core Ultra-class die, the largest in the table.
-These decoded `num_nes` values are the compiler's per-die core field, not Apple's marketing Neural Engine count; on the base M1 the decoded four stands against the published sixteen [AppleANE].
+The target names form four groups, of which the H-architecture targets correspond to shipping A-series and M-series silicon.
+The other three groups are the pre-A13 legacy targets, a single small embedded profile, and three reference targets that are not silicon.
+Within a generation, a suffix letter selects the NE-core count, which the compiler decodes from the core-count field at hardware-abstraction-layer offset `0x238`.
+A base name has 4 cores, whereas the suffixes `g`, `s`, `c`, and `d` have 8, 16, 32, and 64 cores, respectively.
+The `M9` and `M11` targets are single-core.
+Thus, `H17s` is the 16-core Pro-class part that is the M5.
+The 64-core Ultra-class die `H17d` is the largest in the table.
+The decoded `num_nes` values are the per-die core field of the compiler and not the Neural Engine count that Apple markets.
+For the base M1, the decoded count is four and the published count is sixteen [AppleANE].
 
-The reference targets list placeholder limits that no part has: a maximum tensor depth of 1, a kernel-width limit of 1023, and no interchange-format support.
-They are unconstrained validation profiles the compiler builds for its own checking, not addressable silicon.
-The small embedded profile `M11` is addressable silicon.
-It is an efficiency-class engine that has the A16-class feature flags but the A13-class 16384-dimension limit, a single NE core, and the odd kernel-width ceiling of 15 that is between the A13 value of 13 and the A14 value of 16.
+The reference targets have placeholder limits that no part has, namely a maximum tensor depth of 1, a kernel-width limit of 1023, and no interchange-format support.
+These targets are unconstrained validation profiles that the compiler builds for its checking and are not addressable silicon.
+The small embedded profile `M11`, in contrast, is addressable silicon.
+This efficiency-class engine has the A16-class feature flags but the A13-class 16384-dimension limit and a single NE core.
+Its kernel-width ceiling of 15 is between the A13 value of 13 and the A14 value of 16.
 
 ## Capability tiers
 
-Four gated capabilities separate the generations, and with the dimension limit they sort the targets into capability tiers ([table](#tbl:c34-tiers)).
+Four gated capabilities separate the generations and, with the dimension limit, sort the targets into capability tiers ([table](#tbl:c34-tiers)).
 
 | Tier | Targets | Max dimension | 3D conv | Texture engine | `sin`, `cos` | Dropout |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -67,18 +75,22 @@ Four gated capabilities separate the generations, and with the dimension limit t
 | small | `M11` | 16384 | yes | yes | yes | yes |
 | reference | `U1`, `U2`, `U3` | 65535 placeholder | no | no | no | no |
 
-Table: The capability tier of each target, with the dimension limit and the four gated capabilities that separate the generations. {#tbl:c34-tiers}
+Table: The capability tier of each target with its dimension limit and the four gated capabilities that separate the generations. {#tbl:c34-tiers}
 
-A17 and A18 add no operation over A16: identical dimension limits, identical kernel-width and kernel-depth ceilings, the same texture engine, same dropout and global-argmax flags, and same legal operation set.
-They differ from A16 only in NE-core count, which scales throughput.
-The operation behavior measured on the M5, an H17 part, is thus the operation behavior of every target at or above A16, since the decoded capability tables are identical; the cross-silicon performance measurements of chapter 12 are predicted to carry to the unshipped generations on the same basis, with the per-chip rates confirmed only on the two measured silicon points.
+A17 and A18 add no operation over A16.
+The three tiers have identical dimension limits and identical kernel-width and kernel-depth ceilings.
+They also have the same texture engine, the same dropout and global-argmax flags, and the same legal operation set.
+A17 and A18 differ from A16 only in the NE-core count, which scales the throughput.
+Since the decoded capability tables are identical, the operation behavior measured on the M5, an H17 part, is the operation behavior of every target at or above A16.
+The cross-silicon performance measurements of chapter 12 are predicted to apply to the unshipped generations on the same basis, though the per-chip rates are confirmed only on the two measured silicon points.
 
 ## Silicon to target
 
-The map from a shipping chip to its architecture is a resolver Apple distributes that decompiles cleanly.
-The method `aneArchitectureType` on the private device-info class builds the architecture string from a board-type value read from the platform configuration store, switching on a strictly increasing board-type sequence.
-The live anchor on an M1 Max reads board type 96, which resolves to `h13g` with a 16-core count, matching the registry exactly.
-That resolver yields the map from system-on-chip to runtime architecture and compiler target for the M1 through M5 generations ([table](#tbl:c34-silicon)).
+The map from a shipping chip to its architecture is a resolver that Apple distributes and that decompiles cleanly.
+The method `aneArchitectureType` of the private device-info class reads a board-type value from the platform configuration store.
+The architecture string is built from this value by a switch on a strictly increasing board-type sequence.
+For the live anchor, an M1 Max, the board type is 96 and resolves to `h13g` with a 16-core count, which matches the registry exactly.
+The resolver gives the map from system-on-chip to runtime architecture and compiler target for the M1 through M5 generations ([table](#tbl:c34-silicon)).
 
 | Chip | Product | Runtime arch | Compiler target |
 | --- | --- | --- | --- |
@@ -93,26 +105,38 @@ That resolver yields the map from system-on-chip to runtime architecture and com
 | T8142 | M5 base | `h17` | `H17` |
 | T605x | M5 Pro, Max | `h17s` | `H17s` |
 
-Table: The resolver-derived map from system-on-chip to runtime architecture and compiler target, M1 through M5. {#tbl:c34-silicon}
+Table: The map from system-on-chip to runtime architecture and compiler target for M1 through M5, derived from the resolver. {#tbl:c34-silicon}
 
 The map follows the fixed $M(n) \rightarrow H(n+12)$ relation of chapter 12.
-The sequence is anchored at both ends, the live M1 Max at `h13g` and the measured M5 Pro at `h17s`, and the intervening steps are corroborated independently.
-A single shipping vision filter has exactly the five tables `H13`, `H14`, `H15`, `H16`, `H17`, the five Mac engine generations.
-The board-type kext for an absent chip cannot be read on a different host, since only the running chip's table is resident, so each middle step rests on the anchored monotone sequence.
+The sequence is anchored at both ends by the live M1 Max at `h13g` and the measured M5 Pro at `h17s`, whereas the intervening steps are corroborated independently.
+A single shipping vision filter has exactly the five tables `H13`, `H14`, `H15`, `H16`, and `H17` of the five Mac engine generations.
+The board-type kext of an absent chip cannot be read on a different host, since only the table of the running chip is resident.
+Each middle step thus relies on the anchored monotone sequence.
 
 ## Runtime string and compiler target
 
-The architecture name a device reports at runtime is not the compiler target name.
-The runtime string is the coarse form, `h1N` for a base part and `h1Ng` for a Pro, Max, or Ultra part, the only two variants the runtime emits on the desktop platform.
-The compiler target is the finer set, the full `H17`, `H17s`, `H17c`, `H17d`, `H17g` family, of which the runtime collapses several onto one string.
+The architecture name that a device reports at runtime differs from the compiler target name.
+The runtime string is the coarse form, of which the runtime emits only two variants on the desktop platform, `h1N` for a base part and `h1Ng` for a Pro, Max, or Ultra part.
+The compiler target names are the finer set.
+The runtime maps several members of the full `H17`, `H17s`, `H17c`, `H17d`, `H17g` family to one string.
+
+Three distinct numbers identify a target.
+The H-number in the target name is the marketing generation.
+The `cpusubtype` in the container header is measured as 4 for H13 and 9 for H17s.
+The compiler maps this subtype to an internal architecture value that selects the serializer.
+This value is decompile-derived and equals 7 for H13 and 19 for H17s.
+A live capture of the serializer that runs confirms the H13 value.
+Chapter 35 gives the full subtype-to-architecture table.
 
 The direct compile entry point accepts any of the 28 target names and rejects an unknown name.
-The dispatch library, in contrast, falls back silently when handed an unknown architecture, so a developer gates a cross-target compile against the known-name set before dispatching it.
+The dispatch library, in contrast, falls back silently when it is given an unknown architecture.
+A developer thus confirms that the target of a cross-target compile is in the known-name set before dispatching it.
 
 ## Interchange formats across the set
 
-Each target has a per-chip table of accepted image-input formats, the interchange-format map at hardware-abstraction-layer offset `0x658`, keyed by a four-byte ASCII format tag.
-Both the count and the set differ by generation tier ([table](#tbl:c34-formats)).
+Each target has a per-chip table of the image-input formats that it accepts.
+This interchange-format map is at hardware-abstraction-layer offset `0x658` and is keyed by a four-byte ASCII format tag.
+The format count and the format set both differ by generation tier ([table](#tbl:c34-formats)).
 
 | Tier | Chips | Format count | Set |
 | --- | --- | --- | --- |
@@ -122,10 +146,12 @@ Both the count and the set differ by generation tier ([table](#tbl:c34-formats))
 | A15 and small | `H15`, `H15g`, `H15c`, `M11` | 16 | A14 set, YUV 4:2:0, luma-half |
 | A16, A17, A18 | `H16`, `H17`, `H18` families | 14 | A15 set minus YUV 4:2:0 |
 
-Table: The accepted image-input format count by generation tier, with the format set each tier adds. {#tbl:c34-formats}
+Table: The count of accepted image-input formats for each generation tier and the format set that each tier adds. {#tbl:c34-formats}
 
 The tag is a one-byte compression-variant prefix on a three-byte base pixel format.
-The compiler does not parse the prefix character by character: it validates the whole four-byte tag against a 34-entry allow-list, and the prefix's meaning is the third byte of the format's packed-integer value, a packing-mode index on a uniform stride ([table](#tbl:c34-prefix)).
+The compiler validates the whole four-byte tag against a 34-entry allow-list and does not parse the prefix character by character.
+The meaning of the prefix is the third byte of the format's packed-integer value.
+This byte is a packing-mode index on a uniform stride ([table](#tbl:c34-prefix)).
 
 | Prefix | Mode index | Meaning |
 | --- | --- | --- |
@@ -135,14 +161,14 @@ The compiler does not parse the prefix character by character: it validates the 
 | `\|` | 3 | lossless compression, mode 3 |
 | `*` | 0 | compound prefix that sets the dynamic-channel flag |
 
-Table: The compression-variant prefix on an interchange tag and the packing-mode index it selects. {#tbl:c34-prefix}
+Table: The compression-variant prefix of an interchange tag and the packing-mode index that it selects. {#tbl:c34-prefix}
 
-The packed integer that names each format is three bytes: a pixel class, a base-format code, and the packing-mode index.
+The three bytes of the packed integer that names each format are a pixel class, a base-format code, and the packing-mode index.
 The base-format codes are BGRA8 (`BGA`, code `0x11`), RGBA-half (`RhA`, code `0x13`), 8-bit luma (`L0h`, code `0x07`), 16-bit luma (`L16`, code `0x08`), and YUV 4:2:0 (`8f0` and `8v0`, code `0x09`).
-A base format routes to a vector of 20-byte plane descriptors, each a tuple of width divisor, height divisor, element type, channel count, and depth.
-BGRA8 is thus one four-channel uint8 plane, and YUV 4:2:0 is a luma plane with a half-resolution two-channel chroma plane.
+Each base format maps to a vector of 20-byte plane descriptors, each of which is a tuple of width divisor, height divisor, element type, channel count, and depth.
+Thus, BGRA8 is one four-channel uint8 plane, whereas YUV 4:2:0 is a luma plane with a half-resolution two-channel chroma plane.
 The binary string that reads "Architecture only supports lossless compression" confirms that `&` is the uncompressed variant and that `-`, `/`, and `|` are the lossless-compressed packing families.
 
-The A15 generation and the small embedded profile are the only targets in the set that accept YUV 4:2:0 input, in both full-range (`8f0`) and video-range (`8v0`) form.
-The M5 and every A16-and-later part keep luma-half but drop the two YUV 4:2:0 formats.
-The full per-target format records, the wider 10-bit and packed YUV family, and the plane-layout structures are appendix material.
+The full-range (`8f0`) and video-range (`8v0`) forms of YUV 4:2:0 input are accepted only by the A15 generation and the small embedded profile.
+The M5 and every A16-and-later part retain luma-half and omit the two YUV 4:2:0 formats.
+The appendix has the full per-target format records, the wider 10-bit and packed YUV family, and the plane-layout structures.

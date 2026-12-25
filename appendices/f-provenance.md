@@ -1,68 +1,103 @@
 # Appendix E. Provenance
 
-This appendix records the evidentiary basis of every substantive claim in the guide, Part by Part and chapter by chapter.
-The method is the one given in the Methodology chapter: the engine was reached directly below Core ML, the stack was read by static decompilation of the runtime, compiler, kernel driver, and firmware, and values were taken by live read-only instrumentation and by compile-and-run probing.
-Two silicon points were measured directly, M1/H13 (Apple M1) as the primary host and M5/H17s (Apple M5) as the second, with an A14-class part (Apple M2, H14) as a middle point where a claim required one.
-Each claim below is marked one of three ways: measured on a named generation, decompile-derived from a named binary, or predicted from the per-chip tables and not yet confirmed on silicon.
+This appendix records, by Part and by chapter, the evidence for each substantive claim in the guide.
+The method is that of the Methodology chapter, in which the engine is reached directly below Core ML.
+The runtime, compiler, kernel driver, and firmware were read by static decompilation.
+Values were taken by live read-only instrumentation and by compile-and-run probing.
+Two silicon generations were measured directly, with M1/H13 (Apple M1) as the primary host and M5/H17s (Apple M5) as the second.
+An A14-class part (Apple M2, H14) is the middle point for the claims that required one.
+Each claim below is marked as measured on a named generation, decompile-derived from a named binary, or predicted from the per-chip tables and not yet confirmed on silicon.
 
 ## Part I. The Machine {.unnumbered}
 
-Unless a chapter below notes otherwise, every figure in Part I was taken on M1/H13 (Apple M1).
+Every figure in Part I was taken on M1/H13 (Apple M1) unless a chapter below notes otherwise.
 
 ### Chapter 1. What the ANE is {.unnumbered}
 
-Apple documents the engine only as the `MLComputeUnits` compute-unit selector at developer.apple.com/documentation/coreml/mlcomputeunits, a placement hint with no direct device API and no way to confirm which unit ran a segment; this chapter extends that account by reaching the engine directly below the selector.
-The roofline figures and the convolution advantage over the GPU (3.8x faster, 9x more energy efficient) are M1/H13 measured.
-The fp16-product and wide-accumulator result is decompile-derived from the firmware and the compiler and confirmed by the M1/H13 cancellation probe.
+Apple documents the engine only as the `MLComputeUnits` compute-unit selector at developer.apple.com/documentation/coreml/mlcomputeunits.
+The selector is a placement hint with no direct device API and no way to confirm which unit ran a segment.
+This chapter extends that account by reaching the engine directly below the selector.
+The roofline figures and the convolution advantage over the GPU (3.8x faster, 9x more energy efficient) were measured on M1/H13.
+The fp16-product and wide-accumulator result is decompile-derived from the firmware and the compiler and is confirmed by the M1/H13 cancellation probe.
 The Core ML placement planner and the direct Espresso route are decompile-derived.
 
 ### Chapter 2. Execution model {.unnumbered}
 
-Apple documents only the load-and-predict surface (`MLModel`, `prediction(from:)`); the autonomous-coprocessor model in this chapter, with its command mailbox, walked segment graph, and resident state across dispatches, has no public counterpart and is reported as reverse-engineered.
+Apple documents only the load-and-predict surface (`MLModel`, `prediction(from:)`).
+The autonomous-coprocessor model of this chapter has a command mailbox, a walked segment graph, and state that is resident across dispatches.
+This model has no public counterpart and is reported as reverse-engineered.
 The compile-once, dispatch-many split and the disk-cached program are decompile-derived and confirmed by M1/H13 dispatch tracing.
-The mailbox-and-doorbell command channel, the autonomous controller, operand mapping through the address-translation unit, and the walked segment graph with its static-control-flow consequence are decompile-derived from the firmware, kernel-driver, and program-format work.
-The resident-state mechanism through output-to-input buffer aliasing is M1/H13 measured, observed to persist and update an accumulator and a key-value cache across successive dispatches with no host resubmission.
+The mailbox-and-doorbell command channel, the autonomous controller, and operand mapping through the address-translation unit are decompile-derived from the firmware, kernel-driver, and program-format work.
+The walked segment graph and its static-control-flow consequence are decompile-derived from the same work.
+The resident-state mechanism through output-to-input buffer aliasing was measured on M1/H13.
+In that measurement, an accumulator and a key-value cache were observed to persist and update across successive dispatches with no host resubmission.
 
 ### Chapter 3. Numerics {.unnumbered}
 
-The fp16 datapath and the type limits are decompile-derived from the firmware and the compiler, with the activation-table coefficients read out of the compiler binary constant section.
-The wide accumulator and its radix-4 first stage, activation-table behavior and the twenty-three-op accuracy sweep, NaN coercion and the gelu and swish origin biases, round-half-to-even output grid, MAC saturation at exactly $2^{15}$, denormal handling, softmax max-subtraction, and bit-deterministic output for a fixed graph and input are all M1/H13 measured.
-The slice saturation threshold at 4094 is M1/H13 measured and reproduced on A14/H14 (Apple M2), where 4094 stays finite and 4096 overflows; the clean route arrives at A15 and later.
-The cross-generation accumulator behavior holds family-wide, the M5/H17s difference being a one-unit-in-the-last-place scheduling and tiling reorder rather than an accumulator-width change.
-Denormal preservation inside the M5/H17s accumulator, where the M1 flushes to zero inside the multiply-accumulate, is M5/H17s measured and generational.
-The int8 relation here agrees with the affine form $w = s\,(q - z)$ that Apple's conversion tooling documents for low-precision compression at apple.github.io/coremltools; nothing public covers the wide-accumulator and per-product cancellation results, which are reported as reverse-engineered.
+The fp16 datapath and the type limits are decompile-derived from the firmware and the compiler.
+The activation-table coefficients were read from the constant section of the compiler binary.
+The wide accumulator, its radix-4 first stage, the activation-table behavior, and the twenty-three-op accuracy sweep were measured on M1/H13.
+NaN coercion, the gelu and swish origin biases, the round-half-to-even output grid, and MAC saturation at exactly $2^{15}$ were also measured on M1/H13.
+The M1/H13 measurements further include denormal handling, softmax max-subtraction, and bit-deterministic output for a fixed graph and input.
+The slice saturation threshold at 4094 was measured on M1/H13 and reproduced on A14/H14 (Apple M2), where 4094 stays finite and 4096 overflows.
+The clean route is present on A15 and later.
+The cross-generation accumulator behavior is the same for the whole family.
+The M5/H17s difference is a one-unit-in-the-last-place scheduling and tiling reorder and does not change the accumulator width.
+The M5/H17s accumulator preserves denormals, whereas the M1 flushes them to zero inside the multiply-accumulate.
+This generational difference was measured on M5/H17s.
+The int8 relation of this chapter agrees with the affine form $w = s\,(q - z)$ that Apple's conversion tooling documents for low-precision compression at apple.github.io/coremltools.
+The wide-accumulator and per-product cancellation results have no public counterpart and are reported as reverse-engineered.
 
 ### Chapter 4. Capability surface {.unnumbered}
 
-The native classes, type limits, compile-legal envelope, and M1 limits are M1/H13 measured by operation-conformance runs, each native operation compiled and run and each unsupported one rejected on device.
-The attested-is-not-reachable rule is M1/H13 measured: three-dimensional convolution fails backend lowering on every device mask despite its capability byte, and the top-k, sort, and dynamic-slice validators are callable but code-generation-rejected on the M1.
-The cumsum result is M1/H13 measured through the curated runtime path, correcting the earlier no-path status.
-The unsupported-on-every-family set and the per-family unlock points for the texture-engine operations, sin and cos, and the rank and sort bridge are decompile-derived from the operation floors and validators and confirmed on the M1 only at its boundary; the chip that first runs each is predicted from the floor table.
-The public account is the convertible operation set at apple.github.io/coremltools and developer.apple.com, which this chapter extends and partly corrects by reporting what compiles and runs on the direct path, since some operations the converter accepts, such as three-dimensional convolution, do not lower to the engine.
+The native classes, type limits, compile-legal envelope, and M1 limits were measured on M1/H13 by operation-conformance runs.
+In these runs, each native operation was compiled and run and each unsupported operation was rejected on device.
+The attested-is-not-reachable rule was measured on M1/H13, where three-dimensional convolution fails backend lowering on every device mask despite its capability byte.
+The top-k, sort, and dynamic-slice validators are callable but code-generation-rejected on the M1.
+The cumsum result was measured on M1/H13 through the curated runtime path and corrects the earlier no-path status.
+The unsupported-on-every-family set and the per-family unlock points are decompile-derived from the operation floors and validators and confirmed on the M1 only at its boundary.
+These unlock points are for the texture-engine operations, sin and cos, and the rank and sort bridge.
+The chip that first runs each operation is predicted from the floor table.
+The public account is the convertible operation set at apple.github.io/coremltools and developer.apple.com.
+This chapter extends and partly corrects that account by reporting what compiles and runs on the direct path.
+Some operations that the converter accepts, such as three-dimensional convolution, do not lower to the engine.
 
 ## Part II. Reaching the ANE {.unnumbered}
 
-The same M1/H13 (Apple M1) default applies through Part II, except in chapter 7, which also reports figures from M2/H14 (Apple M2 Pro) and M5/H17s (Apple M5).
+The M1/H13 (Apple M1) default also applies to Part II.
+Chapter 7 is the exception and also reports figures from M2/H14 (Apple M2 Pro) and M5/H17s (Apple M5).
 
 ### Chapter 5. Software stack {.unnumbered}
 
-Apple documents the compute-unit selector, model loading, and the placement read-out (`MLComputePlan.load`, `deviceUsage(for:)`, `estimatedCost(of:)`) at developer.apple.com/documentation/coreml, and that read-out agrees with the segmenter decision reported here; the layered runtime beneath it and its internal cost graph are not documented and are reported as reverse-engineered.
-The layering and the runtime's ownership of compile, library, stream, and descriptors; the shortest-path placement segmenter with its per-operation-by-backend cost graph, learned decision trees, and launch and transfer penalties; the broker model with its single privileged device gate, content-hashed program cache, and time-shared request queue; the 292-export runtime surface and its options dictionary; and the per-inference submit through `IOConnectCallAsyncMethod` selector 2 with the daemon's lifecycle selectors 3 through 6 are decompile-derived from the framework, runtime, and daemon binaries.
-The reachability of the runtime below the framework, with no placement planner and no entitlement for accepted operations, is decompile-derived and confirmed by M1/H13 dispatch tracing.
+Apple documents the compute-unit selector, model loading, and the placement read-out (`MLComputePlan.load`, `deviceUsage(for:)`, `estimatedCost(of:)`) at developer.apple.com/documentation/coreml.
+That read-out agrees with the segmenter decision reported here.
+The layered runtime beneath it and its internal cost graph are not documented and are reported as reverse-engineered.
+The layering and the runtime's ownership of compile, library, stream, and descriptors are decompile-derived from the framework, runtime, and daemon binaries.
+The shortest-path placement segmenter is decompile-derived from the same binaries, including its per-operation-by-backend cost graph, learned decision trees, and launch and transfer penalties.
+The broker model, with its single privileged device gate, content-hashed program cache, and time-shared request queue, is also decompile-derived from these binaries.
+The same holds for the 292-export runtime surface, its options dictionary, and the per-inference submit through `IOConnectCallAsyncMethod` selector 2 with the daemon's lifecycle selectors 3 through 6.
+The runtime is reachable below the framework with no placement planner and no entitlement for accepted operations.
+This reachability is decompile-derived and confirmed by M1/H13 dispatch tracing.
 
 ### Chapter 6. Dispatching without Core ML {.unnumbered}
 
-Apple documents only the indirect `MLModel` and `prediction(from:)` route; the direct compile, load, bind, and dispatch route here is reported as reverse-engineered and extends that account with a planner-free path that targets the engine on purpose.
+Apple documents only the indirect `MLModel` and `prediction(from:)` route.
+The direct compile, load, bind, and dispatch route of this chapter is reported as reverse-engineered.
+This route extends the public account with a planner-free path that targets the engine on purpose.
 The five-step workflow and the absence of a placement planner are decompile-derived from the runtime and the format pipeline.
-The absence of an entitlement requirement for accepted operations is decompile-derived and confirmed M1/H13 measured from ordinary user space, and the single-submission multi-step drive with its performance-neutral result and the resident-state buffer aliasing it rests on are M1/H13 measured.
+The absence of an entitlement requirement for accepted operations is decompile-derived and was confirmed by measurement on M1/H13 from ordinary user space.
+The single-submission multi-step drive, its performance-neutral result, and the resident-state buffer aliasing that it uses were measured on M1/H13.
 
 ### Chapter 7. Weights and compression {.unnumbered}
 
-This chapter measures across three endpoints: M1/H13 (Apple M1), A14 on M2/H14 (Apple M2 Pro), and M5/H17s (Apple M5).
-The int4 and sparse streaming speedups and byte ratios, the int8 matmul latency and weight-byte halving, and the M1 folding of the int8 and blockwise forms are M1/H13 measured.
-The A14 int8 and sparse stream and the A14 blockwise fold are M2/H14 measured, and the streaming of all four forms is M5/H17s measured.
-The weight-reconstruction codecs and the per-format hardware-abstraction-layer streaming gates are decompile-derived from the ANE compiler; the A15 floor at which the blockwise form first streams is predicted from the gate pattern and not yet silicon-confirmed.
-Palettization, quantization, and pruning appear in Apple's conversion tools at apple.github.io/coremltools as a model-size feature; the finding here is that the same forms stream on the unentitled engine for a bandwidth gain.
+The three measurement endpoints of this chapter are M1/H13 (Apple M1), A14 on M2/H14 (Apple M2 Pro), and M5/H17s (Apple M5).
+The int4 and sparse streaming speedups and byte ratios, the int8 matmul latency and weight-byte halving, and the M1 folding of the int8 and blockwise forms were measured on M1/H13.
+The A14 int8 and sparse stream and the A14 blockwise fold were measured on M2/H14.
+The streaming of all four forms was measured on M5/H17s.
+The weight-reconstruction codecs and the per-format hardware-abstraction-layer streaming gates are decompile-derived from the ANE compiler.
+The A15 floor at which the blockwise form first streams is predicted from the gate pattern and not yet silicon-confirmed.
+Apple's conversion tools at apple.github.io/coremltools present palettization, quantization, and pruning as a model-size feature.
+The finding of this chapter is that the same forms stream on the unentitled engine for a bandwidth gain.
 
 ### Chapter 8. Entitlement boundary {.unnumbered}
 
@@ -73,154 +108,250 @@ Apple documents these capabilities (flexible shapes, the `MLState` type) at the 
 
 ## Part III. Performance and Fit {.unnumbered}
 
-Part III uses two passes, the first on M1/H13 (Apple M1; M1 Max) and the second on M5/H17s (Apple M5), with an A14-class middle point on M2/H14 where a cross-device or cross-generation claim required one.
-Apple publishes no roofline, no per-workload power or efficiency figures, and no cross-processor comparison for the engine, so the figures across this Part stand on their own measurements.
+Part III uses two passes, the first on M1/H13 (Apple M1; M1 Max) and the second on M5/H17s (Apple M5).
+An A14-class middle point on M2/H14 was added where a cross-device or cross-generation claim required one.
+Apple publishes no roofline, no per-workload power or efficiency figures, and no cross-processor comparison for the engine.
+Thus, the figures of this Part are supported only by the measurements reported here.
 
 ### Chapter 9. Roofline {.unnumbered}
 
-The M1 compute and bandwidth ceilings, the 141 FLOP-per-byte ridge point, 2 MB working-set threshold, 0.23 ms dispatch floor, and conv-throughput scaling are M1/H13 measured from the memory-controller and energy counters and end-to-end timing.
-The saturating-method figures (the large-matmul compute ceiling, effective peak, wall-clock weight-stream bandwidth matching the compiler's internal 50 GB/s constant, int8 rate, and full-call floor) are M1/H13 measured live in a read-only dtrace session, and are presented alongside the counter-based and slope-based figures with the methodology difference noted.
-The cross-device ridge points, the standalone and weight-stream bandwidths, and fused-block rate are M5/H17s measured.
-The fusion-and-floor model is decompile-derived from the analytic cost model and fit to the measured M1 convs within plus or minus 17 percent; cross-chip scaling of the ceilings is predicted from that model, not asserted as a measured M1 fact.
+The M1 compute and bandwidth ceilings, the 141 FLOP-per-byte ridge point, the 2 MB working-set threshold, the 0.23 ms dispatch floor, and the conv-throughput scaling were measured on M1/H13.
+These values are from the memory-controller and energy counters and from end-to-end timing.
+The saturating-method figures were measured live on M1/H13 in a read-only dtrace session.
+These figures are the large-matmul compute ceiling, the effective peak, the wall-clock weight-stream bandwidth that matches the compiler's internal 50 GB/s constant, the int8 rate, and the full-call floor.
+The saturating-method figures are presented with the counter-based and slope-based figures and a note on the difference in methodology.
+The cross-device ridge points, the standalone and weight-stream bandwidths, and the fused-block rate were measured on M5/H17s.
+The fusion-and-floor model is decompile-derived from the analytic cost model and fit to the measured M1 convs within plus or minus 17 percent.
+Cross-chip scaling of the ceilings is predicted from that model and is not asserted as a measured M1 fact.
 
 ### Chapter 10. Power and efficiency {.unnumbered}
 
-The convolution-stack efficiency figures, the absolute-power comparison on the 4096 matrix multiply, the 2-to-14-times efficiency range, and sustained-load behavior are M1/H13 measured, with package power from hardware instrumentation.
-The power-utilization model (the zero idle rail, dispatch floor, fp16 and int8 compute-bound draw, regime-dependent points, and operations-per-watt optimum near 0.37 pJ per FLOP) is M1 Max measured with the root power sampler, which exposes only a power reading and a binary on-or-off state, with no frequency or voltage telemetry.
-The A14-class middle generation is measured on that silicon, and the M5 efficiency figures are M5/H17s measured.
+The convolution-stack efficiency figures, the absolute-power comparison on the 4096 matrix multiply, the 2-to-14-times efficiency range, and the sustained-load behavior were measured on M1/H13 with package power from hardware instrumentation.
+The power-utilization model was measured on the M1 Max with the root power sampler.
+This model consists of the zero idle rail, the dispatch floor, the fp16 and int8 compute-bound draw, the regime-dependent points, and the operations-per-watt optimum near 0.37 pJ per FLOP.
+The sampler exposes only a power reading and a binary on-or-off state and has no frequency or voltage telemetry.
+The A14-class middle generation was measured on that silicon.
+The M5 efficiency figures were measured on M5/H17s.
 
 ### Chapter 11. ANE, GPU, and CPU {.unnumbered}
 
-The per-class speed and energy verdicts are M1/H13 and M5/H17s measured by a single sixteen-class harness recording minimum latency, idle-subtracted total-package power, and fp16 relative error per class.
-The saturation peaks, the large-N matrix-multiply falloff, and serving crossovers are M5/H17s (Apple M5 Pro) measured; the per-eval overhead floor and the M1 power gap are M1/H13 measured.
+The per-class speed and energy verdicts were measured on M1/H13 and M5/H17s by a single sixteen-class harness.
+The harness records minimum latency, idle-subtracted total-package power, and fp16 relative error per class.
+The saturation peaks, the large-N matrix-multiply falloff, and the serving crossovers were measured on M5/H17s (Apple M5 Pro).
+The per-eval overhead floor and the M1 power gap were measured on M1/H13.
 
 ### Chapter 12. Across the chip family {.unnumbered}
 
-The naming rule $M(n) \rightarrow H(n+12)$ is decompile-derived from the per-family device tables and confirmed on the measured parts: M1/H13 by the live h13g architecture string, M2/H14g on the live A14 host, and M5/H17s by the resolved target.
+The naming rule $M(n) \rightarrow H(n+12)$ is decompile-derived from the per-family device tables and confirmed on the measured parts.
+The confirmations are the live h13g architecture string for M1/H13, the live A14 host for M2/H14g, and the resolved target for M5/H17s.
 The family-wide operation limits and the core-and-clock scaling are decompile-derived from the operation floors and the per-target scalar tables.
-The M5 throughput and working-set threshold, the ten-of-ten cross-silicon prediction pass, the M1-versus-M5 training and inference parity (0.9080 against 0.9070, deterministic across runs), and the one-unit-in-the-last-place fp16 divergence bound are M5/H17s and M1/H13 measured; the M2 campaign measured training accuracy, the four fp16 axes, peak throughput, compression, and the per-op max-dim caps on A14 silicon.
-The A15 and A16 generations and their M3 and M4 counterparts are decompile-derived from the device tables and not individually measured, the A15/M3 rail being the one generation that remains unmeasured.
-Apple's product specifications publish a marketing core count per chip, for example a 16-core engine, a different quantity from the four physical compute sets measured on the M1; the H-architecture naming, the mapping, and per-family gates are reported as reverse-engineered.
-The M5 single-program matmul peak of about 9.5 fp16 TFLOP/s and the weight-stream bandwidth of about 145 GB/s over two DRAM read channels are M5/H17s measured.
+The M5 throughput and working-set threshold and the ten-of-ten cross-silicon prediction pass were measured on M5/H17s and M1/H13.
+The M1-versus-M5 training and inference parity (0.9080 and 0.9070, respectively, deterministic across runs) and the one-unit-in-the-last-place fp16 divergence bound were measured on the same two generations.
+The M2 campaign measured training accuracy, the four fp16 axes, peak throughput, compression, and the per-op max-dim caps on A14 silicon.
+The A15 and A16 generations and their M3 and M4 counterparts are decompile-derived from the device tables and not individually measured.
+The A15/M3 rail is the one generation that remains unmeasured.
+The marketing core count that Apple's product specifications publish per chip, for example a 16-core engine, is a different quantity from the four physical compute sets measured on the M1.
+The H-architecture naming, the mapping, and the per-family gates are reported as reverse-engineered.
+The M5 single-program matmul peak of about 9.5 fp16 TFLOP/s and the weight-stream bandwidth of about 145 GB/s over two DRAM read channels were measured on M5/H17s.
 
 ## Part IV. Workloads {.unnumbered}
 
-Part IV pairs M1/H13 (Apple M1 Max) with M5/H17s (Apple M5 Pro) and adds an A14-class point on M2/H14 where noted, each figure marked for the generation it was taken on.
+Part IV pairs M1/H13 (Apple M1 Max) with M5/H17s (Apple M5 Pro) and adds an A14-class point on M2/H14 where noted.
+Each figure is marked with the generation on which it was taken.
 
 ### Chapter 13. Vision, convolution, and encoders {.unnumbered}
 
-The convolution speed and efficiency, the convolution-stack and roofline figures, the power gap, and per-eval floor are M1/H13 measured; the M5 convolution-stack, ResNet-18, twelve-layer-encoder, and single-sentence-encoder ratios and the serving crossovers are M5/H17s measured.
-The convolution lowering, Winograd gate, 2 MB working-set constant, per-output-channel fold, and texture-engine operation set with its single A14 family gate are decompile-derived from the ANE compiler and the per-chip parameter table.
-The Q.4 crop-scale saturation threshold, where $4094 \times 16 = 65504$ reaches the fp16 ceiling, is decompile-derived and confirmed by the fp16 range probe on M1/H13 and on A14 (M2); the clean route arrives on A15 and later.
-For vision and image models on the engine the public surface is the compute-unit selector alone (developer.apple.com/documentation/coreml, developer.apple.com/documentation/vision), with no direct datapath API and no cross-processor figures; the measured economics against the GPU are new here, and so is the texture-engine preprocessing path, which that surface does not expose.
+The convolution speed and efficiency, the convolution-stack and roofline figures, the power gap, and the per-eval floor were measured on M1/H13.
+The M5 convolution-stack, ResNet-18, twelve-layer-encoder, and single-sentence-encoder ratios and the serving crossovers were measured on M5/H17s.
+The convolution lowering, the Winograd gate, the 2 MB working-set constant, and the per-output-channel fold are decompile-derived from the ANE compiler and the per-chip parameter table.
+The texture-engine operation set and its single A14 family gate are decompile-derived from the same two sources.
+The Q.4 crop-scale saturation threshold, where $4094 \times 16 = 65504$ is at the fp16 ceiling, is decompile-derived and confirmed by the fp16 range probe on M1/H13 and on A14 (M2).
+The clean route is present on A15 and later.
+For vision and image models on the engine, the public surface is the compute-unit selector alone (developer.apple.com/documentation/coreml, developer.apple.com/documentation/vision).
+This surface has no direct datapath API and no cross-processor figures.
+The measured economics relative to the GPU are new here.
+The texture-engine preprocessing path is also new, since the public surface does not expose it.
 
 ### Chapter 14. LLM case study {.unnumbered}
 
-The per-eval dispatch floor, int8-hybrid result, and resident-cache step are M1/H13 measured, the last by a two-proof resident-buffer probe; the batched-decode comparison, the per-projection placement table and position rule, and the speculative-decoding and batched-prefill serving controls are M5/H17s measured.
-The dispatch and resident-state machinery of the direct path is decompile-derived from the runtime, including the output-to-input buffer aliasing that keeps the cache resident, the in-flight cap of 127, and per-process loaded-program cap near 128 (the next load returns `GetANEFModel: must re-compile`).
-Apple does not publish engine-versus-GPU decode measurements, so the per-batch decode verdict is reported as measured.
+The per-eval dispatch floor, the int8-hybrid result, and the resident-cache step were measured on M1/H13.
+The resident-cache step was measured by a two-proof resident-buffer probe.
+The batched-decode comparison, the per-projection placement table and position rule, and the speculative-decoding and batched-prefill serving controls were measured on M5/H17s.
+The dispatch and resident-state machinery of the direct path is decompile-derived from the runtime.
+This machinery includes the output-to-input buffer aliasing that keeps the cache resident, the in-flight cap of 127, and the per-process loaded-program cap near 128 (the next load returns `GetANEFModel: must re-compile`).
+Since Apple does not publish engine-versus-GPU decode measurements, the per-batch decode verdict is reported as measured.
 
 ### Chapter 15. Training on the engine {.unnumbered}
 
-On-device model update, documented at developer.apple.com/documentation/coreml, is a limited fine-tuning surface whose backward pass runs off the engine; the full forward, backward, and optimizer loop reported here runs as engine graph operations, optimizer state resident across steps.
-The gradient audit, differentiable-vocabulary correctness to a cosine of $1.0000$, conv weight-gradient saturation threshold, M1 training accuracy and loss-scale curves, and two-generation parity (0.9080 on M1 against 0.9070 on M5 for the identical seeded network) are M1/H13 and M5/H17s measured.
-The width-axis slice saturation, exact at loss scale 384 and first overflowing at 512 above $65504 / 16 \approx 4094$, was reproduced on A14 (M2), locating the clean route on A15 and later.
+On-device model update, documented at developer.apple.com/documentation/coreml, is a limited fine-tuning surface whose backward pass runs off the engine.
+The full forward, backward, and optimizer loop reported here runs as engine graph operations with the optimizer state resident across steps.
+The gradient audit, the differentiable-vocabulary correctness to a cosine of $1.0000$, and the conv weight-gradient saturation threshold were measured on M1/H13 and M5/H17s.
+The M1 training accuracy and loss-scale curves and the two-generation parity (0.9080 on M1 and 0.9070 on M5 for the identical seeded network) were measured on the same two generations.
+The width-axis slice saturation is exact at loss scale 384 and first overflows at 512, which is above $65504 / 16 \approx 4094$.
+This saturation was reproduced on A14 (M2), which locates the clean route on A15 and later.
 The absence of an engine-native backward operation is decompile-derived from the shared compiler, which has gradient operations only in the graphics-processor dialect.
 
 ### Chapter 16. Numerical and scientific computing {.unnumbered}
 
-The iterative-solver envelope, the size bounds on the unrolled factorizations, the full-spectral-decomposition relative errors, and wide-accumulator behavior are M1/H13 measured, with the fused five-point stencil margin measured on M5/H17s and the DFT-as-matmul throughput on the M2 generation at $N = 1024$.
+The iterative-solver envelope, the size bounds on the unrolled factorizations, the full-spectral-decomposition relative errors, and the wide-accumulator behavior were measured on M1/H13.
+The fused five-point stencil margin was measured on M5/H17s.
+The DFT-as-matmul throughput was measured on the M2 generation at $N = 1024$.
 The static-dataflow constraint and the absence of data-dependent control flow are decompile-derived from the operation set and the compiler.
-The fp16-clean DFT bound near $N = 2048$ is predicted from the wide-accumulator reduction and the fp16 rounding of the matrix entries, an edge of the representable range consistent with the accumulator measurements.
-Apple documents dense linear algebra and signal processing through the accelerate framework at developer.apple.com/documentation/accelerate, all of it CPU-targeted; this chapter maps which of those kernels fit the engine and which are architecture-limited, a mapping the public documentation does not provide.
+The fp16-clean DFT bound near $N = 2048$ is predicted from the wide-accumulator reduction and the fp16 rounding of the matrix entries.
+This bound is an edge of the representable range and is consistent with the accumulator measurements.
+Apple documents dense linear algebra and signal processing through the accelerate framework at developer.apple.com/documentation/accelerate, all of which targets the CPU.
+This chapter maps which of those kernels fit the engine and which are architecture-limited.
+The public documentation does not provide this mapping.
 
 ## Part V. Practice {.unnumbered}
 
-For Part V the host was M1/H13 (Apple M1), with M5/H17s (Apple M5) standing in as the cross-chip reference where a second generation is needed.
+For Part V, the host was M1/H13 (Apple M1).
+M5/H17s (Apple M5) is the cross-chip reference where a second generation is needed.
 
 ### Chapter 17. Model-design rules {.unnumbered}
 
-The tensor-dimension boundaries, the convolution kernel and stride limits, the arg-min and arg-max 2048 cap, and pooling-window behavior are M1/H13 measured, swept until compile flipped from accept to reject.
-The per-operation validators, the kernel-format and maximum-dimension fields, the divisibility checks, and working-set and kernel-memory budgets are decompile-derived and joined to those sweeps; the per-family unlock points for the texture-engine padding modes, the square-after-reduction mode, and sin and cos are decompile-derived from the per-chip support flags, confirmed on the M1 only at its boundary and predicted for the chip that first enables each.
-The conversion-time constraints and supported converter configurations are documented at apple.github.io/coremltools; what this chapter adds is the argument, shape, and mode limits the on-device validators enforce, which the public converter does not enumerate.
+The tensor-dimension boundaries, the convolution kernel and stride limits, the arg-min and arg-max 2048 cap, and the pooling-window behavior were measured on M1/H13.
+Each was swept until the compile changed from accept to reject.
+The per-operation validators, the kernel-format and maximum-dimension fields, the divisibility checks, and the working-set and kernel-memory budgets are decompile-derived and joined to those sweeps.
+The per-family unlock points for the texture-engine padding modes, the square-after-reduction mode, and sin and cos are decompile-derived from the per-chip support flags.
+These unlock points are confirmed on the M1 only at its boundary and predicted for the chip that first enables each.
+The conversion-time constraints and supported converter configurations are documented at apple.github.io/coremltools.
+This chapter adds the argument, shape, and mode limits that the on-device validators enforce and the public converter does not enumerate.
 
 ### Chapter 18. Optimization and the cost model {.unnumbered}
 
-The convolution latency fit and the dispatch floor are M1/H13 measured (Apple M1; M1 Max), and the cross-chip bandwidth, floor, and peak re-fit are M5/H17s measured, with the core-scaled bandwidth confirmed by direct streaming at 57.5 GB/s against the M1's 10.4 GB/s.
-The compiler's analytic cost functions (the cycles, roofline, and wall-time chain) are decompile-derived with the per-chip parameters walked live from the hardware-abstraction table; the cross-chip scaling of unmeasured targets is predicted from core-count and clock ratios.
-The cost-model fidelity is M1/H13 measured: a median error near 31 percent with 11 of 68 shapes within plus or minus 17 percent, sound as an ordinal placement tool rather than an absolute-latency oracle, with attention unmodeled and the 9.0 GB/s bandwidth anchor held below the roughly 40 GB/s effective rate because it is jointly calibrated for the convolution fit.
-Apple does not publish the engine compiler's cost model or its per-chip parameters, so the model is reported here as decompile-derived and validated against M1/H13 and M5/H17s measured latency.
+The convolution latency fit and the dispatch floor were measured on M1/H13 (Apple M1; M1 Max).
+The cross-chip bandwidth, floor, and peak re-fit were measured on M5/H17s.
+Direct streaming confirms the core-scaled bandwidth at 57.5 GB/s, compared with 10.4 GB/s for the M1.
+The compiler's analytic cost functions (the cycles, roofline, and wall-time chain) are decompile-derived, with the per-chip parameters read live from the hardware-abstraction table.
+The cross-chip scaling of unmeasured targets is predicted from core-count and clock ratios.
+The cost-model fidelity was measured on M1/H13, where the median error is near 31 percent with 11 of 68 shapes within plus or minus 17 percent.
+The model is sound as an ordinal placement tool and not as an absolute-latency oracle.
+Attention is not modeled.
+The 9.0 GB/s bandwidth anchor is held below the roughly 40 GB/s effective rate because it is jointly calibrated for the convolution fit.
+Apple does not publish the engine compiler's cost model or its per-chip parameters.
+The model is reported here as decompile-derived and validated with latency measured on M1/H13 and M5/H17s.
 
 ### Chapter 19. Pitfalls and limits {.unnumbered}
 
-The slice-saturation threshold, dynamic-weight convolution batch boundary, compile-failure back-off, and four-character-code lowering limit are M1/H13 measured, and the A14 generation (M2) was measured to saturate on the same slice, locating the clean route on A15 and above and confirmed clean on the M5.
-The per-target slice-lowering template and its DMA source-path and patch-width routines are decompile-derived, giving the times-16 fixed-point DMA format and the target-keyed slice route; the clean A15 route is decompile-derived from the per-family lowering and confirmed clean on the M5, not measured on A15 silicon directly.
-These are failure modes of the private compiler and have no public counterpart: they are reported as measured on the M1 and reverse-engineered from the compiler binary.
+The slice-saturation threshold, the dynamic-weight convolution batch boundary, the compile-failure back-off, and the four-character-code lowering limit were measured on M1/H13.
+The A14 generation (M2) was measured to saturate on the same slice, which locates the clean route on A15 and above.
+This route was confirmed clean on the M5.
+The per-target slice-lowering template and its DMA source-path and patch-width routines are decompile-derived.
+The times-16 fixed-point DMA format and the target-keyed slice route follow from these routines.
+The clean A15 route is decompile-derived from the per-family lowering and confirmed clean on the M5, but it was not measured directly on A15 silicon.
+These failure modes of the private compiler have no public counterpart and are reported as measured on the M1 and reverse-engineered from the compiler binary.
 
 ## Part VI. The Silicon {.unnumbered}
 
-Part VI was measured on M1/H13 (Apple M1; M1 Max, live architecture string `h13g`); the datapath geometry and memory hierarchy are decompile-derived from the per-chip hardware-abstraction table and the engine compiler, calibrated against the M1 anchors.
+Part VI was measured on M1/H13 (Apple M1; M1 Max, live architecture string `h13g`).
+The datapath geometry and memory hierarchy are decompile-derived from the per-chip hardware-abstraction table and the engine compiler and calibrated with the M1 anchors.
 
 ### Chapter 20. Datapath and MAC geometry {.unnumbered}
 
-The core count of four, per-core throughput scaling of 1 to 4, power-rail step per core, radix-4 fan-in, wide accumulator, and output-channel-group pass-doubling threshold at 192 to 256 are M1/H13 measured.
-The accumulator budget of eight and the lane widths of four and eight are decompile-derived and uniform across chips per the hardware-abstraction table, which was carved from the H13 firmware blob and calibrated at the core-count, cycle-divisor, and working-set offsets; the convolution-lowering and performance-model functions are decompile-derived from the ANE compiler (`GetNumOutputChannelsPerCycle`, `GetNumOutputChannelsPerAccumulator`, `ComputeMaxOcgSize`, `ZinMirNECoreAssignment`, `GetNumNeededNEsNextPow2`).
-Apple publishes a marketing core count per chip, for example a 16-core M1, a different quantity from the decoded `num_nes` of four; the multiply-accumulate geometry has no public counterpart and is reported as reverse-engineered and measured.
-The int8 compile flag is weight-only quantization that leaves the multiply-accumulate in fp16, neutral on compute-bound work and about 1.5 times faster only on weight-bandwidth-bound matmuls near a 4096-by-4096 weight, M5/H17s measured.
+The core count of four, the per-core throughput scaling of 1 to 4, and the power-rail step per core were measured on M1/H13.
+The radix-4 fan-in, the wide accumulator, and the output-channel-group pass-doubling threshold at 192 to 256 were also measured on M1/H13.
+The accumulator budget of eight and the lane widths of four and eight are decompile-derived and, according to the hardware-abstraction table, uniform across chips.
+This table was carved from the H13 firmware blob and calibrated at the core-count, cycle-divisor, and working-set offsets.
+The convolution-lowering and performance-model functions are decompile-derived from the ANE compiler (`GetNumOutputChannelsPerCycle`, `GetNumOutputChannelsPerAccumulator`, `ComputeMaxOcgSize`, `ZinMirNECoreAssignment`, `GetNumNeededNEsNextPow2`).
+The marketing core count that Apple publishes per chip, for example a 16-core M1, is a different quantity from the decoded `num_nes` of four.
+The multiply-accumulate geometry has no public counterpart and is reported as reverse-engineered and measured.
+As measured on M5/H17s, the int8 compile flag is weight-only quantization that leaves the multiply-accumulate in fp16.
+The same measurement shows that the flag is neutral for compute-bound work and about 1.5 times faster only for weight-bandwidth-bound matmuls near a 4096-by-4096 weight.
 
 ### Chapter 21. Memory hierarchy {.unnumbered}
 
-The 2.28 to 2.34 MB threshold and the 64-byte throughput period are M1/H13 measured on the dispatch path, and the absence of a runtime replacement policy is an M1/H13 measured negative, with sequential and random re-reference order identical at every footprint.
-The field values are decompile-derived: `0x1b8` (2 MB operand working set), `0x1c8` (64 banks), `0x1c0` (16-byte granule), `0x1f8` (2 MB stride ceiling), `0x1f0` (residency threshold, 0 on M1), and `0x288` (64 KB kernel store); the operand-size comparator, the bank function and conflict model, and inverted residency-buffer gate are decompile-derived from the named compiler routines, with the 2 MB boundary itself the operand-size comparator.
-The A15-class, A16-class, and M5 values of field `0x1f0` are read from the same table by offset but predicted for those parts, the gate behavior confirmed on the M1 only.
-The memory hierarchy, the bank function, and residency threshold have no public counterpart and are reported as reverse-engineered and measured.
-The compiler name for field `0x1b8`, `MemCacheSize` (also `L2Size`) with its `fl2-size` override, is decompile-derived; on the M5 the working-set crossing is smooth in throughput and shows instead in DRAM energy per operation, bottoming near a 2 MB operand, M5/H17s measured.
+The 2.28 to 2.34 MB threshold and the 64-byte throughput period were measured on M1/H13 on the dispatch path.
+The absence of a runtime replacement policy is a negative result measured on M1/H13, where the sequential and random re-reference orders were identical at every footprint.
+The decompile-derived field values are `0x1b8` (2 MB operand working set), `0x1c8` (64 banks), `0x1c0` (16-byte granule), `0x1f8` (2 MB stride ceiling), `0x1f0` (residency threshold, 0 on M1), and `0x288` (64 KB kernel store).
+The operand-size comparator, the bank function and conflict model, and the inverted residency-buffer gate are decompile-derived from the named compiler routines.
+The 2 MB boundary is the operand-size comparator.
+The A15-class, A16-class, and M5 values of field `0x1f0` are read from the same table by offset but are predicted for those parts.
+The gate behavior is confirmed on the M1 only.
+The memory hierarchy, the bank function, and the residency threshold have no public counterpart and are reported as reverse-engineered and measured.
+The compiler name for field `0x1b8`, `MemCacheSize` (also `L2Size`) with its `fl2-size` override, is decompile-derived.
+As measured on M5/H17s, the working-set crossing on the M5 is smooth in throughput and appears instead in the DRAM energy per operation, which has its minimum near a 2 MB operand.
 
 ## Part VII. The Toolchain and Encoding {.unnumbered}
 
-Part VII shares that M1/H13 host (Apple M1; M1 Max, live string `h13g`), and chapter 25 extends to M2/H14 (Apple M2 Pro) and M5/H17s (Apple M5).
-This Part is mostly decompile-derived from the engine compiler decompile and its constraint-string corpus, the per-chip hardware-abstraction table read by byte offset across 28 target entries, and the runtime serializers and task-descriptor setters; unless a chapter says otherwise, scalar offsets, capability-byte offsets, struct fields, and symbol names are decompile-derived.
+Part VII uses the same M1/H13 host (Apple M1; M1 Max, live string `h13g`).
+Chapter 25 also uses M2/H14 (Apple M2 Pro) and M5/H17s (Apple M5).
+This Part is mostly decompile-derived.
+Its sources are the engine compiler decompile and its constraint-string corpus, the per-chip hardware-abstraction table read by byte offset across 28 target entries, and the runtime serializers and task-descriptor setters.
+Scalar offsets, capability-byte offsets, struct fields, and symbol names are decompile-derived unless a chapter says otherwise.
 
 ### Chapter 22. Compiler {.unnumbered}
 
-The four-phase pipeline, task-descriptor partition budget, allocation-type set, `anec.matmul` and `anec.convolution` lowerings, and fusion rules (the GOC fused unit, seven-slot epilogue, fusable epilogues and the two-live-input, concat, and attention-cut barriers) are decompile-derived from the engine compiler framework (the 9.509 build, a 4.1-million-line decompile) and the constraint-string corpus.
-The validator export set, the per-layer reject strings, and the code-generation rejections for top-k, sort, dynamic-slice, and three-dimensional convolution are M1/H13 measured.
-The compiler internals, the backend `anec.*` dialect, and the `_ANECValidate*` surface have no public counterpart and are reported as reverse-engineered; the public tools document only the frontend operation set and conversion passes.
+The four-phase pipeline, the task-descriptor partition budget, the allocation-type set, and the `anec.matmul` and `anec.convolution` lowerings are decompile-derived from the engine compiler framework (the 9.509 build, a 4.1-million-line decompile) and the constraint-string corpus.
+The fusion rules are decompile-derived from the same two sources and consist of the GOC fused unit, the seven-slot epilogue, the fusable epilogues, and the two-live-input, concat, and attention-cut barriers.
+The validator export set, the per-layer reject strings, and the code-generation rejections for top-k, sort, dynamic-slice, and three-dimensional convolution were measured on M1/H13.
+The compiler internals, the backend `anec.*` dialect, and the `_ANECValidate*` surface have no public counterpart and are reported as reverse-engineered.
+The public tools document only the frontend operation set and conversion passes.
 
 ### Chapter 23. Program and container format {.unnumbered}
 
-The two-layer split, four-field root table, cast-inference-cast operation shape, seven register groups, 15-bit and 17-bit dimension widths, relocation-slot model, 44-byte sparse record, and the HWX on-disk layout (the `0xbeefface` Mach-O variant, the segment set, the `ZinAneTd` linked list, the per-lane weight tiles, and shape descriptors) are decompile-derived from the serializer and task-descriptor symbols and cross-confirmed against the vendor's task-descriptor symbol table.
+The two-layer split, the four-field root table, the cast-inference-cast operation shape, and the seven register groups are decompile-derived from the serializer and task-descriptor symbols.
+The 15-bit and 17-bit dimension widths, the relocation-slot model, and the 44-byte sparse record are decompile-derived from the same symbols.
+The HWX on-disk layout is also decompile-derived from them, including the `0xbeefface` Mach-O variant, the segment set, the `ZinAneTd` linked list, the per-lane weight tiles, and the shape descriptors.
+All of these items are cross-confirmed with the vendor's task-descriptor symbol table.
 The dispatch-descriptor schema was validated by a round-trip through the schema compiler (version 25.12.19), which regenerated an object-API header and a binary reflection schema without error.
-The decoded identity-linear program with its segment map, port descriptors, register records, and weight bank are M1/H13 measured, parsed byte for byte from real on-disk files in the runtime caches, with the resolved tensor frame read from the post-compile status sidecar.
-The format has no public counterpart and is reported as reverse-engineered; the full FlatBuffer schema is Appendix C.
-The custom-bar bit-field relocation, which patches a resolved value into a named descriptor field by bit offset and width, and the range-checked live-in shape and stride parameters that let one program serve a range of input shapes, are decompile-derived from the program loader.
+The decoded identity-linear program, with its segment map, port descriptors, register records, and weight bank, was measured on M1/H13.
+This program was parsed byte for byte from real on-disk files in the runtime caches, with the resolved tensor frame read from the post-compile status sidecar.
+The format has no public counterpart and is reported as reverse-engineered.
+The full FlatBuffer schema is in Appendix C.
+The custom-bar bit-field relocation and the range-checked live-in shape and stride parameters are decompile-derived from the program loader.
+The relocation patches a resolved value into a named descriptor field by bit offset and width.
+The live-in parameters allow one program to serve a range of input shapes.
 
 ### Chapter 24. HAL and capability gates {.unnumbered}
 
-The scalar offsets, the capability-byte offsets, and family floors are decompile-derived, with every per-target constructor invoked on this host (live string `h13g`) to read byte-exact values for all 28 targets, joined to the minimum-family operation trait and tier assignment read from the same binary.
-The per-family unlock generations for the texture engine, sin and cos, and the dimension and format-count steps are decompile-derived from the per-target tables and confirmed on the M1 only at its boundary; the generation that first enables each is predicted from the floor table.
-The attested-is-not-reachable rule is M1/H13 measured: three-dimensional convolution has its HAL kernel-depth attestation at offset `0x70` and fails backend lowering on every device mask, and the top-k, sort, and dynamic-slice validators are callable but code-generation-rejected.
-The packed-bitfield struct measures `0x938` bytes; its non-flag residual is the cost-model coefficient block at `0x580` through `0x7f0` plus about two soft fp64 coefficients, and the offsets past `0x938`, read in an earlier round as an A12 operation-emulation catalog at `0xa30` through `0xe84`, are a read into zeroed memory beyond the struct and have no table; the capability-flag offsets are decompile-derived from the `ZinIrHalParameters` reader symbols.
-The HAL table, the capability-byte region, and minimum-family trait have no public counterpart; Apple documents only the model framework and the convertible operation set.
+The scalar offsets, the capability-byte offsets, and the family floors are decompile-derived.
+Every per-target constructor was invoked on this host (live string `h13g`) to read byte-exact values for all 28 targets.
+These values were joined to the minimum-family operation trait and tier assignment read from the same binary.
+The per-family unlock generations for the texture engine, sin and cos, and the dimension and format-count steps are decompile-derived from the per-target tables and confirmed on the M1 only at its boundary.
+The generation that first enables each is predicted from the floor table.
+The attested-is-not-reachable rule was measured on M1/H13, where three-dimensional convolution has its HAL kernel-depth attestation at offset `0x70` and fails backend lowering on every device mask.
+The top-k, sort, and dynamic-slice validators are callable but code-generation-rejected.
+The packed-bitfield struct has a size of `0x938` bytes.
+Its non-flag residual is the cost-model coefficient block at `0x580` through `0x7f0` plus about two soft fp64 coefficients.
+The offsets past `0x938` were read in an earlier round as an A12 operation-emulation catalog at `0xa30` through `0xe84`.
+These offsets are a read into zeroed memory beyond the struct and have no table.
+The capability-flag offsets are decompile-derived from the `ZinIrHalParameters` reader symbols.
+The HAL table, the capability-byte region, and the minimum-family trait have no public counterpart.
+Apple documents only the model framework and the convertible operation set.
 
 ### Chapter 25. Compression internals {.unnumbered}
 
-The bit-layout and address detail are M1/H13 (table-descriptor codegen version five, family two, A13) unless another version or family is named.
-The public account of palettization, quantization, and pruning at apple.github.io/coremltools treats them as a model-size feature; the on-device codec arithmetic and the per-family streaming datapath go beyond it.
-The sparse and int4 speedups and byte ratios, the byte-identical compiled program, and the M1 fold of the int8 and blockwise forms are M1/H13 measured; the A14 int8 stream and blockwise fold are M2/H14 (Apple M2 Pro) measured; the all-forms-stream endpoint is M5/H17s (Apple M5) measured.
-The kernel-format helper tables, affine and palette dequantization codecs, dequantize-to-dense fold path, streaming and palette gates, on-chip-memory budget caps, and Winograd eligibility gate are decompile-derived, with the on-device sparse-format field read from the register map; the A15 floor at which the blockwise form first streams is predicted from the gate pattern, and the resident Winograd transform matrices are predicted, their textbook forms matching the engine's behavior but not byte-confirmable from the binary.
+The bit-layout and address detail are for M1/H13 (table-descriptor codegen version five, family two, A13) unless another version or family is named.
+The public account of palettization, quantization, and pruning at apple.github.io/coremltools treats them as a model-size feature.
+The on-device codec arithmetic and the per-family streaming datapath are not part of that account.
+The sparse and int4 speedups and byte ratios, the byte-identical compiled program, and the M1 fold of the int8 and blockwise forms were measured on M1/H13.
+The A14 int8 stream and blockwise fold were measured on M2/H14 (Apple M2 Pro).
+The all-forms-stream endpoint was measured on M5/H17s (Apple M5).
+The kernel-format helper tables, the affine and palette dequantization codecs, and the dequantize-to-dense fold path are decompile-derived.
+The streaming and palette gates, the on-chip-memory budget caps, and the Winograd eligibility gate are also decompile-derived.
+The on-device sparse-format field was read from the register map.
+The A15 floor at which the blockwise form first streams is predicted from the gate pattern.
+The resident Winograd transform matrices are also predicted, since their textbook forms match the engine's behavior but cannot be byte-confirmed from the binary.
 
 ### Chapter 26. Hidden layers and direct netplist authoring {.unnumbered}
 
-The fused-attention, ranking, and spatial-rearrange layers were authored, compiled, and dispatched on the M5/H17s byte-exact against a host reference, and the M1 gates and the top-k forbidden band were confirmed on the M1 (measured).
-The native layer-descriptor catalog, its per-layer `ZinParse<Name>Unit` parsers and `_ANECValidate<Name>Layer` checkers, and the constant-string constraint corpus are decompile-derived, joined to the netplist schema read out of the runtime framework.
-The model converter and its intermediate-language operation set, documented at apple.github.io/coremltools, emit none of these native layer kinds; this chapter authors them directly, the attention, ranking, spatial-rearrange, geometry, and normalization descriptors being present in the compiler and reachable through the network description even though the converter never produces them.
-The 33-knot activation-LUT format and the gated `NeuronCustom` netplist path (a parser that requires and then rejects the same field sets) are decompile-derived; the rectifier-basis reproduction of an arbitrary pointwise function is M5/H17s measured.
+The fused-attention, ranking, and spatial-rearrange layers were authored, compiled, and dispatched on the M5/H17s and were byte-exact with a host reference.
+The M1 gates and the top-k forbidden band were confirmed on the M1 (measured).
+The native layer-descriptor catalog, its per-layer `ZinParse<Name>Unit` parsers and `_ANECValidate<Name>Layer` checkers, and the constant-string constraint corpus are decompile-derived and joined to the netplist schema read from the runtime framework.
+The model converter and its intermediate-language operation set, documented at apple.github.io/coremltools, emit none of these native layer kinds.
+This chapter authors them directly because the compiler contains the attention, ranking, spatial-rearrange, geometry, and normalization descriptors.
+These descriptors are reachable through the network description even though the converter never produces them.
+The 33-knot activation-LUT format and the gated `NeuronCustom` netplist path (a parser that requires and then rejects the same field sets) are decompile-derived.
+The rectifier-basis reproduction of an arbitrary pointwise function was measured on M5/H17s.
 
 ## Part VIII. System Internals {.unnumbered}
 
-Part VIII rests on M1/H13 (Apple M1; M1 Max, and the T6000-generation engine where a multi-die part is needed), with an M2-class kernel cache as the cross-generation reference where cited.
-Much of it is decompile-derived static analysis with no firmware executed: the unencrypted real-time-kernel preload executable is carved from the on-package firmware image and read for its strings, asserts, and disassembled handlers, and the kernel cache is read for its symbols, dispatch arrays, and call sites.
+Part VIII uses M1/H13 (Apple M1; M1 Max, and the T6000-generation engine where a multi-die part is needed).
+An M2-class kernel cache is the cross-generation reference where cited.
+Much of the Part is decompile-derived static analysis with no firmware executed.
+The unencrypted real-time-kernel preload executable was carved from the on-package firmware image and read for its strings, asserts, and disassembled handlers.
+The kernel cache was read for its symbols, dispatch arrays, and call sites.
 
 ### Chapter 27. Kernel driver and IOKit ABI {.unnumbered}
 
@@ -253,80 +384,144 @@ The protocol, the command header, and `CSNE_CMD_*` vocabulary have no public cou
 
 ### Chapter 31. Power and thermal {.unnumbered}
 
-The clean 0 mW idle, the 176-second saturating loop holding flat power and throughput under nominal thermal pressure, the first-op power-up tax near 0.5 ms past a 100 ms idle gap, and the single held power state across 56,527 dispatches are M1/H13 measured by read-only tracing.
-The power-block base `0x2_6b8f_0000`, the opaque voltage base `0x2_3b70_c008`, the five-store power-block arm, the `0x11` peak-power control word, the engine and power-manager device-tree nodes (`ane0@84000000`, `compatible "ane,t8020"`, the `0x2_8400_0000` aperture, the `0x2_8E08_0000` power-manager slice), the absence of local DVFS, and firmware seven-step credit sequence are decompile-derived from the H13 firmware Mach-O and live device-tree enumeration.
-Apple does not document the power model, the fixed operating point, or the thermal behavior; with nothing public to check against, this account is reported as reverse-engineered and measured.
+The clean 0 mW idle and the 176-second saturating loop, which held flat power and throughput under nominal thermal pressure, were measured on M1/H13 by read-only tracing.
+The same tracing measured the first-op power-up tax near 0.5 ms past a 100 ms idle gap and the single power state held across 56,527 dispatches.
+The power-block base `0x2_6b8f_0000`, the opaque voltage base `0x2_3b70_c008`, the five-store power-block arm, and the `0x11` peak-power control word are decompile-derived from the H13 firmware Mach-O and live device-tree enumeration.
+The engine and power-manager device-tree nodes (`ane0@84000000`, `compatible "ane,t8020"`, the `0x2_8400_0000` aperture, the `0x2_8E08_0000` power-manager slice), the absence of local DVFS, and the firmware seven-step credit sequence are decompile-derived from the same two sources.
+Apple does not document the power model, the fixed operating point, or the thermal behavior.
+Since no public source exists for comparison, this account is reported as reverse-engineered and measured.
 
 ### Chapter 32. Security and isolation {.unnumbered}
 
-The cross-process timing side-channel (a 2.3 times latency jump under contention and a 20 to 50 bit/s occupancy channel) and the intact data isolation across 9000 concurrent results are M1/H13 measured.
-The kernel-side trust boundary and its three program checks (code signature, vnode trustcache, client code-signing identity), the firmware's structural-only check, and the secure and exclave method bodies (the secure-mode transition state machine, the `SwitchExclaveMode not supported` stub, the inert `mov w0, #0; ret` exclave selectors) are decompile-derived from the loaded kernel driver and the firmware image.
-This chapter is reported as reverse-engineered and measured throughout, because Apple does not document the secure and exclave transition internals or the cross-process isolation behavior.
-On the M5 the exclave is live rather than stubbed: the secure component `com.apple.aneexclave`, its capability-scoped segment access, and the Tightbeam submit path are decompile-derived from the M5 exclave bundle and boot kernelcache, with System Integrity Protection enabled.
+The cross-process timing side-channel (a 2.3 times latency jump under contention and a 20 to 50 bit/s occupancy channel) and the intact data isolation across 9000 concurrent results were measured on M1/H13.
+The kernel-side trust boundary, its three program checks (code signature, vnode trustcache, client code-signing identity), and the firmware's structural-only check are decompile-derived from the loaded kernel driver and the firmware image.
+The secure and exclave method bodies are decompile-derived from the same two sources and consist of the secure-mode transition state machine, the `SwitchExclaveMode not supported` stub, and the inert `mov w0, #0; ret` exclave selectors.
+Apple does not document the secure and exclave transition internals or the cross-process isolation behavior.
+Thus, this chapter is reported as reverse-engineered and measured throughout.
+For the M5, the exclave is live and not stubbed.
+The secure component `com.apple.aneexclave`, its capability-scoped segment access, and the Tightbeam submit path are decompile-derived from the M5 exclave bundle and boot kernelcache with System Integrity Protection enabled.
 
 ### Chapter 33. Telemetry and hardware counters {.unnumbered}
 
-On the Apple M1 and M1 Max, the readable whole-engine channels (DRAM bytes, energy, clock residency), the signpost lifecycle, the all-zero per-run output buffer, and forced-mask load rejection are M1/H13 measured.
-The `ANEProgramCreateArgs` layout, the `+0x6c` stats-mask offset, the twenty-four per-descriptor counter namespace, the stats-buffer ABI `0x0201`, the `initStatsBufferSection` bail branch, and the free-running engine timebase counter at MMIO `0x2_6b17_8000` (read by the firmware helper `@0x30988`) are decompile-derived from the runtime dylibs and the kernel driver.
-None of the hardware performance-counter block, per-task-descriptor namespace, stats-mask enable, or firmware timestamp is documented anywhere public, so the block geometry, master enable, readable-versus-walled split, and kernel gate are reported as reverse-engineered and measured.
-On the M5 the gate actor (the `aned` daemon forcing `statsMask=0` for a `ThirdPartyAppUsingANE` client), the per-channel `DCS BW / ANE L0` and `L1` State-residency bandwidth histograms readable on the unentitled path, and the fuller `ANE_THROTTLE_*` and `VDD_DRAM_VOLTAGE_CHANGE` trigger family are M5/H17s measured with System Integrity Protection enabled.
+The readable whole-engine channels (DRAM bytes, energy, clock residency), the signpost lifecycle, the all-zero per-run output buffer, and the forced-mask load rejection were measured on M1/H13 (Apple M1 and M1 Max).
+The `ANEProgramCreateArgs` layout, the `+0x6c` stats-mask offset, the twenty-four per-descriptor counter namespace, and the stats-buffer ABI `0x0201` are decompile-derived from the runtime dylibs and the kernel driver.
+The `initStatsBufferSection` bail branch and the free-running engine timebase counter at MMIO `0x2_6b17_8000` (read by the firmware helper `@0x30988`) are decompile-derived from the same two sources.
+The hardware performance-counter block, the per-task-descriptor namespace, the stats-mask enable, and the firmware timestamp are not documented anywhere public.
+Thus, the block geometry, the master enable, the readable-versus-walled split, and the kernel gate are reported as reverse-engineered and measured.
+As measured on M5/H17s with System Integrity Protection enabled, the M5 gate actor is the `aned` daemon, which forces `statsMask=0` for a `ThirdPartyAppUsingANE` client.
+The same measurement includes the per-channel `DCS BW / ANE L0` and `L1` State-residency bandwidth histograms, which are readable on the unentitled path, and the fuller `ANE_THROTTLE_*` and `VDD_DRAM_VOLTAGE_CHANGE` trigger family.
 
 ## Part IX. Cross-Silicon Reference {.unnumbered}
 
-Part IX is decompilation and static analysis of the one engine compiler binary across its full target set, with boundaries reproduced on silicon where a part was in hand: M1/H13 (Apple M1; M1 Max) measured, and M5/H17s (Apple M5) as the cross-chip reference.
+Part IX is decompilation and static analysis of the one engine compiler binary across its full target set.
+Boundaries were reproduced on the silicon that was available, with M1/H13 (Apple M1; M1 Max) measured and M5/H17s (Apple M5) as the cross-chip reference.
 
 ### Chapter 34. Cross-silicon targets {.unnumbered}
 
-The 28-target set is measured, extracted by invoking each per-architecture builder on the M1 (host chip irrelevant) and resolving the M5 to `H17s` and the M1 Max to `H13G` by fixed-build-directory compile.
-The target names, the suffix-to-core decode at HAL offset `0x238`, the interchange-format tables at HAL offset `0x658`, and four-byte format decode are decompile-derived; the A14, A15, A16, and A18 targets and their M-series counterparts are decompile-derived from the per-target tables and not individually measured, and the $M(n) \rightarrow H(n+12)$ mapping is confirmed only at the M1 and M5 ends with the middle generations predicted.
-Apple's product specifications publish a marketing core count per chip, for example a 16-core engine; the decoded `num_nes` is a different quantity, counting per-die compute sets, four on the base M1 against the published sixteen.
-The 28-target compiler set, the H-architecture naming, the suffix-to-core decode, and interchange tables are not publicly documented and are reported as reverse-engineered.
+The 28-target set is measured and was extracted by invoking each per-architecture builder on the M1 (host chip irrelevant).
+The M5 was resolved to `H17s` and the M1 Max to `H13G` by fixed-build-directory compile.
+The target names, the suffix-to-core decode at HAL offset `0x238`, the interchange-format tables at HAL offset `0x658`, and the four-byte format decode are decompile-derived.
+The A14, A15, A16, and A18 targets and their M-series counterparts are decompile-derived from the per-target tables and not individually measured.
+The $M(n) \rightarrow H(n+12)$ mapping is confirmed only at the M1 and M5 ends and is predicted for the middle generations.
+The marketing core count that Apple's product specifications publish per chip, for example a 16-core engine, is a different quantity from the decoded `num_nes`, which counts per-die compute sets.
+For the base M1, the decoded value is four and the published count is sixteen.
+The 28-target compiler set, the H-architecture naming, the suffix-to-core decode, and the interchange tables are not publicly documented and are reported as reverse-engineered.
 
 ### Chapter 35. Per-family code generation {.unnumbered}
 
-The slice-saturation threshold, the top-k, sort, and dynamic-slice code-generation rejections, and the operation decompositions are M1/H13 measured; the clean slice route and the native crop-resize, resample, and trig operations are M5/H17s measured.
-The family enum, `MinimumFamily<N>` trait and its four operation tiers, per-chip hardware-abstraction offsets, task-descriptor patch-width path, and `ConvertSlice<Family>` lowering are decompile-derived from the engine compiler framework (the 9.509 build, 87,874 functions); the A14 and A15 unlock points, M-series families above the M1, and dedicated A15 code-generation branch with its cost table, 45-operation floor, full H15 targets, and YUV420 input are decompile-derived and not measured on A15 silicon.
-The family enum, minimum-family trait, per-chip parameters, and per-family route selection have no public counterpart; the public conversion tools document the frontend operation set, optimization passes, and compute-unit selector, and stop above the backend per-family lowering reported here.
+The slice-saturation threshold, the top-k, sort, and dynamic-slice code-generation rejections, and the operation decompositions were measured on M1/H13.
+The clean slice route and the native crop-resize, resample, and trig operations were measured on M5/H17s.
+The family enum, the `MinimumFamily<N>` trait and its four operation tiers, and the per-chip hardware-abstraction offsets are decompile-derived from the engine compiler framework (the 9.509 build, 87,874 functions).
+The task-descriptor patch-width path and the `ConvertSlice<Family>` lowering are decompile-derived from the same framework.
+The A14 and A15 unlock points and the M-series families above the M1 are decompile-derived and not measured on A15 silicon.
+The same status applies to the dedicated A15 code-generation branch with its cost table, 45-operation floor, full H15 targets, and YUV420 input.
+The family enum, the minimum-family trait, the per-chip parameters, and the per-family route selection have no public counterpart.
+The public conversion tools document the frontend operation set, optimization passes, and compute-unit selector and do not cover the backend per-family lowering reported here.
 
 ### Chapter 36. Predicted upper tier {.unnumbered}
 
-The fp8 format converters, E4M3 overflow enumeration, format-register encoders, double-multiply gate, collective dialect operation set, device-mesh and sharding lowering, reduction-to-atomic map, and collective direct-memory-access emitter are decompile-derived, with the family gates read from the 28-target capability bytes; the 64-core ceiling, fp8 `e4m3` and `e5m2` datapath, and Ultra device-mesh collective are decompile-derived and not measured on the upper-tier parts.
-The E4M3 native multiply, accumulation, and saturation (inferred from the encoders and the H18-only capability byte at offset `0x52d`), the fp16 accumulation of an fp8 multiply (from the absence of any fp8 accumulator field), and the running collective (the enable byte at offset `0x48b` zero on all 28 targets and the register encoding stubbed on every family) are predicted, with no current family materializing the collective.
-That the load-balancer supports up to four engine dies while the M1 and M1 Max each register a single engine, so cross-die steering engages only on a multi-die part such as the Ultra, is M1 Max measured by the device registry.
+The fp8 format converters, the E4M3 overflow enumeration, the format-register encoders, and the double-multiply gate are decompile-derived.
+The collective dialect operation set, the device-mesh and sharding lowering, the reduction-to-atomic map, and the collective direct-memory-access emitter are also decompile-derived.
+The family gates were read from the 28-target capability bytes.
+The 64-core ceiling, the fp8 `e4m3` and `e5m2` datapath, and the Ultra device-mesh collective are decompile-derived and not measured on the upper-tier parts.
+The E4M3 native multiply, accumulation, and saturation are predicted and are inferred from the encoders and the H18-only capability byte at offset `0x52d`.
+The fp16 accumulation of an fp8 multiply is predicted from the absence of any fp8 accumulator field.
+The running collective is predicted, since the enable byte at offset `0x48b` is zero on all 28 targets and the register encoding is stubbed on every family.
+No current family materializes the collective.
+As measured on the M1 Max by the device registry, the load-balancer supports up to four engine dies, whereas the M1 and M1 Max each register a single engine.
+Thus, cross-die steering engages only on a multi-die part such as the Ultra.
 The fp8 datapath and the multi-die collective layer have no public counterpart in Apple's documentation and are reported as reverse-engineered and explicitly unmeasured.
+
+### Program synthesis (chapters 23, 35, 37, and 38) {.unnumbered}
+
+The program-synthesis results of chapters 23, 35, 37, and 38 are from two machines.
+The M1 Pro (H13) has `zin_ane_compiler` v10.205.4.
+The M5 Pro (H17s) had v10.205.4 and was later updated to v10.305.1.
+A measurement is from the M1 Pro unless a chapter says otherwise.
+In decreasing order of weight, the evidence is the disassembly of the compiler, a live capture of the compiler during a compile, a compiled program, and a fit to several compiled programs.
+The architecture table, the serializer dispatch, the setter-to-register-address map, and the differences between the v19 and v20 descriptors are decompile-derived from the compiler binary.
+The architecture table is byte-identical in v10.205.4 and v10.305.1.
+The compiled H13 programs for convolutions and for weightless and activation layers, the H17s program words, and the hardware runs of self-built programs are measured.
+The claims were checked as follows.
+For a quantity whose compiler code can be read, the formula is taken from the code and the compiled programs are the check.
+Byte equality of a generated file with a compiled file checks the decode.
+A hardware run in which doubled weights double the output checks the meaning of the bytes.
+A search that finds nothing is evidence only if a control that must match was run with the same instrument.
+A block of code is attributed to a function only after the symbol and the return of that function bound it.
 
 ## Back matter {.unnumbered}
 
-The back-matter chapters rest on M1/H13 as the primary host and M5/H17s for cross-generation scaling.
+The back-matter chapters use M1/H13 as the primary host and M5/H17s for cross-generation scaling.
 
 ### Methodology {.unnumbered}
 
-The only public account is the compute-unit selector at developer.apple.com/documentation/coreml/mlcomputeunits, with no direct device API; this chapter goes below the selector, reaching the engine directly and characterizing it by static analysis and live instrumentation.
-The direct dispatch route, the four static-analysis artifacts, and the program-binary capture are decompile-derived and confirmed by the kernel trace; the roofline figures and the compile-service rate condition are M1/H13 measured, and the cross-generation scaling and bounded numeric drift are M5/H17s measured.
+The only public account is the compute-unit selector at developer.apple.com/documentation/coreml/mlcomputeunits, which has no direct device API.
+This chapter reaches the engine directly below the selector and characterizes it by static analysis and live instrumentation.
+The direct dispatch route, the four static-analysis artifacts, and the program-binary capture are decompile-derived and confirmed by the kernel trace.
+The roofline figures and the compile-service rate condition were measured on M1/H13.
+The cross-generation scaling and the bounded numeric drift were measured on M5/H17s.
 
 ### Open questions {.unnumbered}
 
-The decoded baseline and the boundary limits are M1/H13, decompile-derived from the compiler, hardware-abstraction tables, kernel driver, and firmware and joined to live instrumentation; M5/H17s confirmed the cross-family predictions.
-The M3/H15 and upper-tier runtime behavior is predicted, decompile-derived from the gates and not confirmed on silicon.
+The M1/H13 decoded baseline and boundary limits are decompile-derived from the compiler, hardware-abstraction tables, kernel driver, and firmware and joined to live instrumentation.
+The cross-family predictions were confirmed on M5/H17s.
+The M3/H15 and upper-tier runtime behavior is predicted, since it is decompile-derived from the gates and not confirmed on silicon.
 
 ## Appendices {.unnumbered}
 
-The reference tables are decompile-derived from static, read-only analysis of the M1/H13 binaries: the ANE compiler (`ANECompiler 9.509`), its per-family operation-floor tables, its per-layer validators and parsers, the host runtime, and the unencrypted firmware image (`h13_ane_fw_styx_j5x.im4p`), with no firmware executed and no engine jobs run.
-Where a value or status is measured rather than decompile-derived, it was confirmed on physical silicon, primarily M5/H17s and M1/H13, by compiling and dispatching against a host reference.
+The reference tables are decompile-derived from static, read-only analysis of the M1/H13 binaries.
+These binaries are the ANE compiler (`ANECompiler 9.509`), its per-family operation-floor tables, its per-layer validators and parsers, the host runtime, and the unencrypted firmware image (`h13_ane_fw_styx_j5x.im4p`).
+No firmware was executed and no engine jobs were run.
+A value or status that is marked measured instead of decompile-derived was confirmed on physical silicon, primarily M5/H17s and M1/H13, by compiling, dispatching, and comparing with a host reference.
 
 ### Appendix A. The operation-by-device matrix {.unnumbered}
 
-The M1, M2, and M5 columns are measured by operation-conformance runs, each native operation compiled and run and each no-path one rejected on device; the M3 column and the M4 part of the merged M4-and-M5 column are decompile-derived predictions from the per-chip tables.
-The per-family unlock points for the texture-engine operations, sin and cos, rank and sort bridge, argument reductions, and weight-stream gates are decompile-derived from the operation floors, validators, and symbol-resolution map and confirmed on the M1 only at its boundary; the family that first runs each is predicted from the floor table.
-Apple documents the convertible operation set at apple.github.io/coremltools and developer.apple.com; this table extends and partly corrects that account, reporting what compiles and runs on the direct engine path, since some accepted operations, such as three-dimensional convolution, do not lower to the engine.
+The M1, M2, and M5 columns were measured by operation-conformance runs, in which each native operation was compiled and run and each no-path operation was rejected on device.
+The M3 column and the M4 part of the merged M4-and-M5 column are decompile-derived predictions from the per-chip tables.
+The per-family unlock points are decompile-derived from the operation floors, validators, and symbol-resolution map and confirmed on the M1 only at its boundary.
+These unlock points are for the texture-engine operations, sin and cos, the rank and sort bridge, the argument reductions, and the weight-stream gates.
+The family that first runs each is predicted from the floor table.
+Apple documents the convertible operation set at apple.github.io/coremltools and developer.apple.com.
+This table extends and partly corrects that account by reporting what compiles and runs on the direct engine path.
+Some accepted operations, such as three-dimensional convolution, do not lower to the engine.
 
 ### Appendix B. The hidden-layer catalog {.unnumbered}
 
-Each layer's `Type` tag, descriptor symbol, and `Params` key set are decompile-derived from the compiler export table, parser disassembly, constant-string key atlas, per-layer `ZinParse<Name>Unit` parsers and `_ANECValidate<Name>Layer` checkers, and descriptor-initializer routines `_ANEC<Name>LayerDescInitialize`, joined to the netplist schema read out of the runtime framework.
-The fused-attention operand contract, the spatial-rearrange channel ordering, the float16-bit-pattern convention for `Alpha`, `Epsilon`, and `Scale`, and point-cloud output contracts are M5/H17s measured by authoring and dispatching the layers, and the M1 arch gates, the `Sort` and `DynamicSlice` rejections, and the top-k $\{3, 4\}$ forbidden band are M1/H13 measured.
-Apple documents the model converter and its intermediate-language operation set at apple.github.io/coremltools, which does not emit these native layer kinds; this catalog authors the native descriptors directly through the network description.
+Each layer's `Type` tag, descriptor symbol, and `Params` key set are decompile-derived.
+The sources are the compiler export table, the parser disassembly, the constant-string key atlas, the per-layer `ZinParse<Name>Unit` parsers and `_ANECValidate<Name>Layer` checkers, and the descriptor-initializer routines `_ANEC<Name>LayerDescInitialize`.
+These sources were joined to the netplist schema read from the runtime framework.
+The fused-attention operand contract, the spatial-rearrange channel ordering, the float16-bit-pattern convention for `Alpha`, `Epsilon`, and `Scale`, and the point-cloud output contracts were measured on M5/H17s by authoring and dispatching the layers.
+The M1 arch gates, the `Sort` and `DynamicSlice` rejections, and the top-k $\{3, 4\}$ forbidden band were measured on M1/H13.
+Apple documents the model converter and its intermediate-language operation set at apple.github.io/coremltools.
+The converter does not emit these native layer kinds.
+This catalog authors the native descriptors directly through the network description.
 
 ### Appendix C. Decoded reference tables {.unnumbered}
 
-Every value is read out of an M1/H13 binary by static analysis, with no firmware executed: the attribute and opcode integers and IOKit struct layouts from the compiler decompile (`ANECompiler 9.509`) and the host runtime; the error constants, command table, and tunable table from the unencrypted firmware image (`h13_ane_fw_styx_j5x.im4p`) and the standard IOKit return macros; the register map from the compiler's task-descriptor setters and getters; and the `.e5` schema from the runtime serializer symbols, validated byte-for-byte against a captured sample.
-The runtime, firmware, compiler, and ABI surface consolidated here is private and undocumented and is reported as reverse-engineered; the public model framework, conversion tools, and intermediate-language reference describe none of these numeric tables.
+Every value was read from an M1/H13 binary by static analysis with no firmware executed.
+The attribute and opcode integers and the IOKit struct layouts are from the compiler decompile (`ANECompiler 9.509`) and the host runtime.
+The error constants, command table, and tunable table are from the unencrypted firmware image (`h13_ane_fw_styx_j5x.im4p`) and the standard IOKit return macros.
+The register map is from the compiler's task-descriptor setters and getters.
+The `.e5` schema is from the runtime serializer symbols and was validated byte-for-byte with a captured sample.
+The runtime, firmware, compiler, and ABI surface consolidated here is private and undocumented and is reported as reverse-engineered.
+The public model framework, conversion tools, and intermediate-language reference describe none of these numeric tables.

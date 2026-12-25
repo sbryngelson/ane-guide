@@ -1,41 +1,47 @@
 # 18. Optimization and the cost model
 
-> The compiler turns a shape into a wall-time estimate through three stages: a cycle count, a roofline, and a fixed dispatch floor.
+> The compiler converts a shape to a wall-time estimate in three stages.
+> These stages are a cycle count, a roofline, and a fixed dispatch floor.
 > Only the per-chip parameters change across the family.
-> On the M1 it fits the five reference convolutions it was tuned against within plus or minus 17 percent.
-> Those fits assume a peak of 3.25 fp16 TFLOP/s, bandwidth of 9.0 GB/s, and a 0.23 ms floor.
-> Across a broader sweep the median error is about 31 percent, so the estimate is an ordinal placement tool rather than an absolute-latency oracle.
+> For the M1, the estimate is within plus or minus 17 percent of the five reference convolutions that were used to tune it.
+> These fits use a peak of 3.25 fp16 TFLOP/s, a bandwidth of 9.0 GB/s, and a 0.23 ms floor.
+> For a broader sweep, the median error is about 31 percent, so the estimate is an ordinal placement tool and not a predictor of absolute latency.
 > The same model estimates latency for any of the 28 targets without the chip in hand.
-> Bandwidth scales by core count, the floor by clock.
+> Bandwidth scales with the core count and the floor scales with the clock.
 > The autotuner ranks equivalent rewrites by this estimate and preserves accuracy by default.
-> On attention blocks it gains 3.7 to 5.3 times at cosine similarity 1.0.
+> For attention blocks, the gain is 3.7 to 5.3 times at cosine similarity 1.0.
 
-The compiler estimates how long a layer will take before it runs.
-The same model drives an ahead-of-dispatch latency estimate for any chip in the family and a deterministic autotuner that ranks equivalent graph rewrites.
+The compiler estimates the latency of a layer before the layer runs.
+The same model provides a latency estimate for any chip in the family ahead of dispatch and is used by a deterministic autotuner to rank equivalent graph rewrites.
 
 ## Three stages of the model
 
-Compute cycles come first, estimated from the operation and its dimensions.
-For a convolution the cycle count is the input-channel passes times the kernel volume times the output spatial extent, divided by the active compute units, and sparsity scales it down by the fraction of zero weights.
-Pooling and elementwise operations use their own cycle variants of the same form.
+The first stage estimates the compute cycles from the operation and its dimensions.
+For a convolution, the cycle count is the product of the input-channel passes, the kernel volume, and the output spatial extent, divided by the number of active compute units.
+Sparsity scales this count down by the fraction of zero weights.
+Pooling and elementwise operations have cycle variants of the same form.
 
-Next comes a roofline.
-Compute time is the cycle count divided by the throughput rate, memory time is the operand bytes divided by the bandwidth, and the layer latency is the larger of the two.
-A layer whose memory time exceeds its compute time is bandwidth-bound; the reverse is compute-bound.
+The second stage is a roofline.
+The compute time is the cycle count divided by the throughput rate, and the memory time is the operand bytes divided by the bandwidth.
+The layer latency is the larger of these two times.
+A layer is bandwidth-bound if its memory time exceeds its compute time and compute-bound otherwise.
 
-The last stage converts to wall time, a latency in microseconds.
-The model runs at a clock near 0.8 times the maximum frequency, scales the rates by a per-chip efficiency curve, and adds a fixed overhead for the per-input transfer setup plus a constant dispatch cost.
+The third stage converts this latency to wall time in microseconds.
+The model runs at a clock near 0.8 times the maximum frequency and scales the rates by a per-chip efficiency curve.
+A fixed overhead for the per-input transfer setup plus a constant dispatch cost is added, so the estimate is
 
 $$t \approx \max\left(\frac{\mathrm{cycles}}{f},\ \frac{\mathrm{bytes}}{B}\right) + t_0$$
 
-The throughput is set by the compute-unit geometry and the efficiency curve, $f = \mathrm{cores} \times 4 \times \mathrm{eff}(f) \times \mathrm{clock}$, and the bandwidth $B$ is the DMA rate the chip sustains across the operand stream.
-On the M1 the model fits the measured convolution latencies with a peak of 3.25 fp16 TFLOP/s, bandwidth of 9.0 GB/s, and dispatch overhead $t_0$ of 0.23 ms, all five reference convolutions within plus or minus 17 percent.
+Here, the throughput $f = \mathrm{cores} \times 4 \times \mathrm{eff}(f) \times \mathrm{clock}$ is set by the compute-unit geometry and the efficiency curve.
+The bandwidth $B$ is the DMA rate that the chip sustains across the operand stream.
+For the M1, the model fits the measured convolution latencies with a peak of 3.25 fp16 TFLOP/s, a bandwidth of 9.0 GB/s, and a dispatch overhead $t_0$ of 0.23 ms.
+All five reference convolutions are within plus or minus 17 percent for these values.
 
 ## Per-chip parameters
 
-Only the parameter values change from chip to chip; the three-stage structure is identical across the family.
-The compute-unit count, per-cycle divisor, clock range, and efficiency curve are read from the hardware abstraction table for each target, the table chapter 24 decodes.
-The fitted M1 and M5 values appear side by side in [table](#tbl:c18-chip-params).
+The three-stage structure is identical across the family and only its parameter values change from chip to chip.
+The compute-unit count, per-cycle divisor, clock range, and efficiency curve of each target are read from the hardware abstraction table that chapter 24 decodes.
+The fitted M1 and M5 values are listed in [table](#tbl:c18-chip-params).
 
 | Quantity | Source | M1/H13 | M5/H17s |
 | --- | --- | --- | --- |
@@ -47,17 +53,23 @@ The fitted M1 and M5 values appear side by side in [table](#tbl:c18-chip-params)
 | Fitted bandwidth | silicon anchor | 9.0 GB/s | 57 GB/s |
 | Dispatch floor | silicon anchor | 0.23 ms | 0.11 ms |
 
-Table: The cost-model parameters that change from chip to chip, with their source and the fitted values for the M1 and M5. {#tbl:c18-chip-params}
+Table: Cost-model parameters that change from chip to chip, their sources, and the fitted values for the M1 and M5. {#tbl:c18-chip-params}
 
-The M1 model takes efficiency as 1.0, meaning it sustains peak at any clock; later generations derate to about 0.84 because the array cannot hold the peak multiply rate at the higher clock ceiling.
-The compute units scale 4 to 16 to 32 to 64 across the die variants, and the clock ceiling rose from 1.43 GHz to 2.36 GHz, which together put the M5 theoretical peak near 5.5 times the M1.
-The fitted peaks in the table scale more conservatively, about 2.7 times, from 3.25 to 8.9 fp16 TFLOP/s, since the cost model anchors to the rate the array sustains rather than the theoretical product.
+The M1 model sets the efficiency to 1.0, which means that the peak rate is sustained at any clock.
+Later generations derate the efficiency to about 0.84 because the array cannot sustain the peak multiply rate at the higher clock ceiling.
+The compute-unit count scales as 4, 16, 32, and 64 across the die variants.
+Combined with the increase of the clock ceiling from 1.43 GHz to 2.36 GHz, this scaling gives an M5 theoretical peak near 5.5 times that of the M1.
+The fitted peaks in the table increase by a smaller factor of about 2.7, from 3.25 to 8.9 fp16 TFLOP/s.
+This is because the cost model is anchored to the rate that the array sustains instead of the theoretical product.
 
-Bandwidth scales with the compute-unit count rather than the clock.
-The M5 streams the same bandwidth-bound model at 57 GB/s against the M1's 9.0 GB/s, close to the 16-to-4 core ratio, so the per-chip anchor sets bandwidth by core count and the dispatch floor by clock.
-The 9.0 GB/s here is the cost model's jointly calibrated effective fit, and it is not the 51 GB/s single-row saturating weight-stream of chapter 9 nor the roughly 40 GB/s broad-shape effective rate, which measure different things.
-A model anchored to the M1 alone over-predicts M5 latency by a mean of 99 percent: clock-scaling the M1 bandwidth yields about 15 GB/s, which the true 57 GB/s rate exceeds by about 3.8 times.
-Substituting the M5 measured bandwidth, floor, and peak brings four of the five reference convolutions within 13 percent ([listing](#lst:c18-estimate-latency)).
+Bandwidth scales with the compute-unit count and not with the clock.
+The M5 streams the same bandwidth-bound model at 57 GB/s, whereas the M1 streams it at 9.0 GB/s.
+Since the ratio of these rates is close to the 16-to-4 core ratio, the per-chip anchor sets the bandwidth by core count and the dispatch floor by clock.
+The 9.0 GB/s value is the jointly calibrated effective fit of the cost model.
+The 51 GB/s single-row saturating weight-stream of chapter 9 and the roughly 40 GB/s broad-shape effective rate measure different things than this fit.
+A model anchored to the M1 alone over-predicts the M5 latency by a mean of 99 percent.
+This is because clock-scaling the M1 bandwidth yields about 15 GB/s and the true 57 GB/s rate is about 3.8 times larger.
+For the measured M5 bandwidth, floor, and peak, four of the five reference convolutions are within 13 percent ([listing](#lst:c18-estimate-latency)).
 
 ```python
 def estimate_latency(cycles, op_bytes, chip):
@@ -75,39 +87,43 @@ m1 = {"peak_flops": 3.25e12, "bandwidth": 9.0e9, "dispatch_floor": 0.23e-3}
 # whichever of compute_time and memory_time binds.
 ```
 
-Listing: The three-stage cost model evaluated against per-chip anchors, taking the larger of the compute and memory terms plus the dispatch floor. {#lst:c18-estimate-latency}
+Listing: The three-stage cost model evaluated with per-chip anchors as the larger of the compute and memory terms plus the dispatch floor. {#lst:c18-estimate-latency}
 
 ## Reading the model before dispatch
 
-The model returns a per-chip latency estimate for an output graph without running it, which locates a layer against the roofline of chapter 9 ahead of time.
-The estimate is the same three-stage number described above, evaluated for a named target.
-For chips that cannot be run locally it is the only available latency figure, since the structure is identical across all 28 targets and only the per-chip parameters differ.
+The model returns a per-chip latency estimate for an output graph without running it.
+The estimate is the three-stage value described above for a named target and locates a layer on the roofline of chapter 9 ahead of time.
+For chips that cannot be run locally, this estimate is the only available latency figure, since the structure is identical across all 28 targets and only the per-chip parameters differ.
 
-Two readings of the estimate matter most.
-A small operation collapses to the dispatch floor, and the floor is the optimization target: an operation whose compute term is under 0.23 ms on the M1 gains nothing from a faster array, so the work must grow to clear the floor.
-A large operation tracks the binding roofline term, and the question is whether the layer is compute-bound or bandwidth-bound, which decides whether shape or streaming is the control.
+The estimate for a small operation reduces to the dispatch floor, which is then the optimization target.
+For the M1, an operation with a compute term under 0.23 ms gains nothing from a faster array, so the work must grow until its compute term exceeds the floor.
+The estimate for a large operation follows the binding roofline term.
+Whether the layer is compute-bound or bandwidth-bound decides whether shape or streaming is the control.
 
 Fusion removes floors and intermediate round-trips.
-A network run as separate dispatches pays the floor on every one and copies each intermediate back to the host and forward again; the same network fused into one program pays the floor once and keeps the intermediates resident.
-The model accounts for this: fusing operations removes their separate $t_0$ terms and the operand bytes of the eliminated round-trips, which is why a network is compiled as one program.
+A network run as separate dispatches incurs the floor on every dispatch and copies each intermediate back to the host and forward again.
+The same network fused into one program incurs the floor once and keeps the intermediates resident.
+In the model, fusing operations removes their separate $t_0$ terms and the operand bytes of the eliminated round-trips, which is why a network is compiled as one program.
 
 ## What the optimizer does
 
-The optimizer ranks equivalent rewrites of a graph using an op-agnostic cost estimate and a deterministic autotuner.
-The cost estimate is the analytic roofline-plus-floor number, applied uniformly to every operation.
-The autotuner enumerates rewrites that compute the same result, estimates each, caches the measured outcomes, and selects the lowest deterministically, so the same graph yields the same choice on every run.
+The optimizer ranks equivalent rewrites of a graph with an op-agnostic cost estimate and a deterministic autotuner.
+The cost estimate is the analytic roofline-plus-floor value and is applied uniformly to every operation.
+The autotuner enumerates the rewrites that compute the same result and estimates each.
+It caches the measured outcomes and selects the lowest deterministically, so the same graph yields the same choice on every run.
 
 The rewrites preserve accuracy by default.
-A route rewrite that decomposes attention into a fused form is selected only when it computes the same result to within tolerance, and a rewrite that trades precision, such as an integer-quantized weight stream, is taken only under an explicit tolerance and a speedup margin.
+A route rewrite that decomposes attention into a fused form is selected only when it computes the same result to within tolerance.
+A rewrite that reduces precision, such as an integer-quantized weight stream, is selected only under an explicit tolerance and a speedup margin.
 The default never changes the numerical result of the graph.
 
 The reported gains follow the roofline.
-A fused attention route rewrite is 3.7 to 5.3 times faster on attention blocks and on a full vision transformer at cosine similarity 1.0, because it removes per-dispatch floors and intermediate round-trips.
-The optimizer's gate is the test corpus, which contains the cross-chip latency table as a regression so a change to the model cannot silently move an estimate.
+For attention blocks and a full vision transformer, a fused attention route rewrite is 3.7 to 5.3 times faster at cosine similarity 1.0 because it removes per-dispatch floors and intermediate round-trips.
+The optimizer is gated by the test corpus, which contains the cross-chip latency table as a regression so that a change to the model cannot silently change an estimate.
 
 ## Estimating latency and tuning a graph
 
-The estimate locates a graph against any target's roofline before dispatch, and the autotuner selects the lowest-latency equivalent rewrite under an accuracy bound ([listing](#lst:c18-estimate-tune)).
+The estimate locates a graph on the roofline of any target before dispatch, after which the autotuner selects the lowest-latency equivalent rewrite under an accuracy bound ([listing](#lst:c18-estimate-tune)).
 
 ```python
 # Estimate latency for a named target with no hardware in hand, then tune.
@@ -144,29 +160,33 @@ for each rewrite R that computes the same result as G:
 # Note: attention has no analytic cost form, so its estimate is absent and must be timed on device.
 ```
 
-Listing: Estimating a graph's latency for a named target with no hardware, then ranking accuracy-preserving rewrites by the same estimate. {#lst:c18-estimate-tune}
+Listing: Latency estimate of a graph for a named target with no hardware, followed by the ranking of accuracy-preserving rewrites by the same estimate. {#lst:c18-estimate-tune}
 
-No faster array helps a layer pinned to the 0.23 ms floor on the M1, so a graph whose estimate prints `dispatch` is batched or fused until the compute term clears it.
+A faster array does not help a layer whose latency is at the 0.23 ms floor of the M1.
+Thus, a graph whose estimate prints `dispatch` is batched or fused until the compute term exceeds the floor.
 
 ## Two cost models and their coefficients
 
-There are two cost models in the toolchain.
-The model above is the intra-engine analytic model the compiler uses, the cycles-to-roofline-to-wall-time chain, fit to silicon for a per-chip latency estimate.
-A second model decides backend placement: whether each operation runs on the engine, central processor, or graphics processor, and it is in the segmenter rather than the engine compiler.
-The placement model costs an operation as the same roofline form, `max(flops/peak, bytes/bandwidth) + launch`, but with coarse abstract anchors rather than silicon-fit ones.
+The toolchain has two cost models.
+The model above is the intra-engine analytic model that the compiler uses, a cycles-to-roofline-to-wall-time chain that is fit to silicon for a per-chip latency estimate.
+The second is the placement model, which is in the segmenter instead of the engine compiler and decides whether each operation runs on the engine, central processor, or graphics processor.
+The placement model costs an operation with the same roofline form, `max(flops/peak, bytes/bandwidth) + launch`, but uses coarse abstract anchors in place of silicon-fit ones.
 
 A live read of the compiler shows how the intra-engine model scores one layer.
-A layer's cycles are the larger of the core compute time and the direct-memory-access and L2 transfer time, plus the dependency stalls, computed in `ZinEnginePerf::ComputeRunTime`.
+In `ZinEnginePerf::ComputeRunTime`, the cycles of a layer are the dependency stalls plus the larger of the core compute time and the direct-memory-access and L2 transfer time.
 The layer total is the execute cycles plus the overhead cycles.
-The tiling choice is the argument that minimizes the split cost against the unsplit cost, searched once and cached.
-`CalculateExeCycles` reads a precomputed double at layer offset `+0x1e0` and saturates at 65535, the width of the 16-bit task-descriptor field.
+The tiling choice, which is searched once and cached, is the argument that minimizes the split cost against the unsplit cost.
+`CalculateExeCycles` reads a precomputed double at layer offset `+0x1e0` and saturates at 65535, the maximum of the 16-bit task-descriptor field.
 
-The two answer different questions at different layers: the per-layer model sizes and tiles work already bound for the engine, while the placement model orders the three backends.
+The two models answer different questions at different layers.
+The intra-engine model sizes and tiles work that is already assigned to the engine, whereas the placement model orders the three backends.
 
 The live measurement validates the analytic roofline.
-The measured full-call floor of about 190 microseconds is about 16 percent below the frontend's analytic per-chip anchor of 220 microseconds, inside the model's stated plus-or-minus 17 percent fit.
+The measured full-call floor of about 190 microseconds is about 16 percent below the analytic per-chip anchor of 220 microseconds in the frontend.
+This difference is inside the stated plus-or-minus 17 percent fit of the model.
 
-The placement-model anchors are per-backend, not per-chip, and each backend is charged against an abstract roofline peak and bandwidth read from the segmenter cost functions ([table](#tbl:c18-backend-anchors)).
+The placement-model anchors are per-backend and not per-chip.
+Each backend is costed with an abstract roofline peak and bandwidth that are read from the segmenter cost functions ([table](#tbl:c18-backend-anchors)).
 
 | Backend | Peak (GFLOP/s) | Bandwidth (GB/s) |
 | --- | ---: | ---: |
@@ -174,30 +194,35 @@ The placement-model anchors are per-backend, not per-chip, and each backend is c
 | Graphics processor | 120 | 40 |
 | Central processor | 20 | 10 |
 
-Table: The abstract per-backend roofline anchors the placement model uses to order the three backends, read from the segmenter cost functions. {#tbl:c18-backend-anchors}
+Table: Abstract per-backend roofline anchors that the placement model uses to order the three backends, as read from the segmenter cost functions. {#tbl:c18-backend-anchors}
 
 These anchors are deliberately coarse.
-The 800 GFLOP/s engine peak is about four times under the M1 silicon fit of 3.25 fp16 TFLOP/s, and the 50 GB/s engine bandwidth is above the 9 GB/s effective fit, so the two errors run in opposite directions and the net placement order survives.
-The job of these numbers is to separate the engine from the graphics processor by 6.7 times and from the central processor by 40 times, a separation that holds under any single miscalibration.
-Absolute latency accuracy is the job of the learned per-operation layer above them.
+The 800 GFLOP/s engine peak is about four times below the M1 silicon fit of 3.25 fp16 TFLOP/s, whereas the 50 GB/s engine bandwidth is above the 9 GB/s effective fit.
+The two errors are in opposite directions and the net placement order is preserved.
+The anchors only need to separate the engine from the graphics processor by 6.7 times and from the central processor by 40 times.
+This separation holds under any single miscalibration.
+Absolute latency accuracy is left to the learned per-operation layer above the anchors.
 
-The placement model also charges a launch cost on every segment and a transfer cost on every backend crossing, which is why the segmenter prefers long single-backend runs ([table](#tbl:c18-penalties), in the model's relative units).
+The placement model also charges a launch cost on every segment and a transfer cost on every backend crossing, so the segmenter prefers long single-backend runs.
+[Table](#tbl:c18-penalties) lists both costs in the relative units of the model.
 
 | Penalty | To the engine | To another backend |
 | --- | ---: | ---: |
 | Launch cost per segment | 0.05 | 0.10 |
 | Transfer cost across backends | 0.09 | 0.23 |
 
-Table: The fixed launch and transfer penalties the placement model charges, in the model's relative units. {#tbl:c18-penalties}
+Table: Fixed launch and transfer penalties of the placement model in the relative units of the model. {#tbl:c18-penalties}
 
-A transfer between two operations on the same backend costs zero, so a long run kept on the engine pays neither the per-segment launch nor the per-crossing transfer.
+A transfer between two operations on the same backend costs zero.
+Thus, a long run kept on the engine incurs neither the per-segment launch nor the per-crossing transfer.
 
 ## Learned per-operation leaves
 
-Above the coarse roofline the placement model has a learned per-operation layer: 322 regression trees, one set per platform class and compute path, that map the coarse roofline ratio onto a calibrated cost in nanoseconds.
-The trees split on a normalized feature built from the operation flops and bytes, and the leaf is the predicted cost.
-The engine trees are the small roofline-form ones, and the cost they return is monotone in operation cost: elementwise below pooling below linear below convolution below transposed convolution.
-[Table](#tbl:c18-tree-leaves) gives representative engine cost-tree leaves, spanning a constant-leaf elementwise operation to the largest transposed-convolution leaf.
+Above the coarse roofline, the placement model has a learned per-operation layer of 322 regression trees.
+These trees form one set per platform class and compute path and map the coarse roofline ratio onto a calibrated cost in nanoseconds.
+Each tree splits on a normalized feature that is built from the operation flops and bytes, and its leaf is the predicted cost.
+The engine trees, which are the small roofline-form trees, return a cost that is monotone in operation cost and increases in the order of elementwise, pooling, linear, convolution, and transposed convolution.
+[Table](#tbl:c18-tree-leaves) lists representative engine cost-tree leaves, from a constant-leaf elementwise operation to the largest transposed-convolution leaf.
 
 | Operation (engine) | Tree form | Leaf cost |
 | --- | --- | ---: |
@@ -211,15 +236,15 @@ The engine trees are the small roofline-form ones, and the cost they return is m
 | `linear` | three-threshold tree | 67 ns to 14.7 microseconds |
 | `conv_transpose` | three-threshold tree | 3.5 to 37.8 microseconds |
 
-Table: Representative learned engine cost-tree leaves, in the model's nanosecond output. {#tbl:c18-tree-leaves}
+Table: Representative learned engine cost-tree leaves in the nanosecond output of the model. {#tbl:c18-tree-leaves}
 
-Three operations have no engine tree at all, because the placement model never puts them on the engine: gather, the recurrent cell, and the argument-maximum reduction are central-processor or graphics-processor placements only.
+Gather, the recurrent cell, and the argument-maximum reduction have no engine tree because the placement model never places them on the engine.
+These three operations are central-processor or graphics-processor placements only.
 
-The learned leaves and the silicon-fit analytic anchors reach calibrated accuracy by different routes.
-The analytic model above replaces the coarse anchors with silicon-fit ones and brings all five reference convolutions within plus or minus 17 percent.
-The placement model keeps the coarse anchors as a binning feature and bolts a learned per-operation tree on top.
-The convolution case shows both against silicon.
-Four convolutions set the coarse placement roofline and the silicon-anchored analytic estimate against the measured M1 latency ([table](#tbl:c18-conv-compare)).
+The learned leaves and the silicon-fit analytic anchors provide calibrated accuracy in different ways.
+The analytic model above replaces the coarse anchors with silicon-fit ones, for which all five reference convolutions are within plus or minus 17 percent.
+The placement model keeps the coarse anchors as a binning feature and adds a learned per-operation tree above them.
+[Table](#tbl:c18-conv-compare) compares the coarse placement roofline and the silicon-anchored analytic estimate with the measured M1 latency for four convolutions.
 
 | Convolution | Coarse roofline only | Analytic, h13 anchors | Measured, M1 |
 | --- | ---: | ---: | ---: |
@@ -230,18 +255,20 @@ Four convolutions set the coarse placement roofline and the silicon-anchored ana
 
 Table: Coarse roofline, anchored estimate, and measured M1 latency for four convolutions. {#tbl:c18-conv-compare}
 
-The coarse roofline cannot even order these four: it ties the three one-by-one convolutions and misclassifies the memory-bound deep-narrow C2048 at 8 as compute-bound, predicting it faster than it runs.
-The anchored analytic estimate reproduces the non-obvious silicon result that the deep-narrow C2048 at 8, with about a twentieth the multiply-accumulate count, runs about twice as slowly as the compute-bound 3x3 C256 at 28.
+The coarse roofline does not order these four convolutions since it ties the three one-by-one convolutions.
+It also classifies the memory-bound deep-narrow C2048 at 8 as compute-bound and thus predicts that this convolution is faster than measured.
+The anchored analytic estimate reproduces the silicon result that the deep-narrow C2048 at 8 runs about twice as slowly as the compute-bound 3x3 C256 at 28, even though it has about 0.58 times the multiply-accumulate count.
 This is because the former is bandwidth-bound at arithmetic intensity 60 and the latter is compute-bound at 466.
 
 ## Fidelity the estimate actually has
 
-The plus-or-minus 17 percent fit is a property of the five reference convolutions the M1 anchors were tuned against, not of the estimate at large.
-A broad sweep of 68 graphs across eight operation families, each estimated by the cost model for the `h13` target and timed against the on-device per-call latency, locates the median absolute error at about 31 percent.
-Only 11 of the 68 shapes are inside plus or minus 17 percent.
-The estimate is sound as an ordinal placement tool: it identifies the binding roofline term and orders shapes correctly, so the backend choice and the relative ranking the optimizer needs survive the error.
-The error is directional and concentrated in the bandwidth-bound regime, where the 9.0 GB/s anchor undershoots the roughly 40 GB/s effective rate the engine sustains and the estimate over-predicts the large-weight shapes by several times.
+The plus-or-minus 17 percent fit holds for the five reference convolutions that were used to tune the M1 anchors and not for the estimate at large.
+A broad sweep of 68 graphs across eight operation families was estimated by the cost model for the `h13` target and compared with the timed on-device per-call latency.
+The median absolute error of this sweep is about 31 percent and only 11 of the 68 shapes are inside plus or minus 17 percent.
+The estimate is sound as an ordinal placement tool because it identifies the binding roofline term and orders shapes correctly.
+Thus, the error changes neither the backend choice nor the relative ranking that the optimizer needs.
+The error is directional and concentrated in the bandwidth-bound regime, where the 9.0 GB/s anchor is below the roughly 40 GB/s effective rate that the engine sustains.
+As a result, the estimate over-predicts the large-weight shapes by several times.
 
-Attention has no estimate at all.
-The cost model returns no estimate for any scaled-dot-product-attention graph, because attention compiles to a segmented plan whose native sub-programs the analytic model has no cost form for.
-This is a coverage gap: the estimate is absent for attention, so such a graph must be timed on device.
+The cost model returns no estimate for any scaled-dot-product-attention graph because attention compiles to a segmented plan whose native sub-programs have no cost form in the analytic model.
+This absence is a coverage gap of the estimate, so an attention graph must be timed on device.

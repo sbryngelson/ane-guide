@@ -1,20 +1,21 @@
 # 12. Across the chip family
 
-> An M(n) chip has the H(n+12) ANE architecture, so M1 is H13 and M5 is H17.
-> A network that compiles and runs on one generation does so on the others.
-> One compiler binary builds every target, and only a per-target data table changes.
-> Only fp16 numerics vary from chip to chip, and only at a unit in the last place.
-> Target the generation a network needs by its operation set.
-> Then verify per chip only the cancellation-sensitive reductions and the width-axis slices.
+> An M(n) chip has the H(n+12) ANE architecture.
+> Thus, M1 is H13 and M5 is H17.
+> A network that compiles and runs on one generation also compiles and runs on the others.
+> Only a per-target data table changes between the targets that the one compiler binary builds.
+> The only chip-to-chip variation is in the fp16 numerics at a unit in the last place.
+> A network targets the generation that its operation set needs.
+> Per-chip verification is then needed only for the cancellation-sensitive reductions and the width-axis slices.
 
 ## Naming rule
 
-The M-series engine and the contemporaneous A-series engine are the same architecture under two product names, offset by a fixed amount.
-An M(n) chip has the H(n+12) ANE architecture, the compact relation $M(n) \rightarrow H(n+12)$.
-M1 is H13, M2 is H14, M3 is H15, M4 is H16, and M5 is H17.
-The A-series anchor is one generation over: the A13 and the M1 share H13, and the A17 and the M5 share H17.
+The M-series engine and the contemporaneous A-series engine are the same architecture under two product names whose numbers differ by a fixed offset.
+An M(n) chip has the H(n+12) ANE architecture, which we write as $M(n) \rightarrow H(n+12)$.
+Thus, M1 is H13, M2 is H14, M3 is H15, M4 is H16, and M5 is H17.
+The A-series anchor is one generation over, such that the A13 and the M1 share H13 and the A17 and the M5 share H17.
 
-Core count and clock are what scale across the generations ([table](#tbl:c12-family)).
+The core count and the clock are the quantities that scale across the generations ([table](#tbl:c12-family)).
 
 | Chip | A-series anchor | ANE architecture | NE cores | Clock |
 | --- | --- | --- | --- | --- |
@@ -24,30 +25,37 @@ Core count and clock are what scale across the generations ([table](#tbl:c12-fam
 | M4 | A16 | H16 | 4 (base), predicted | predicted |
 | M5 | A17 | H17s | 16 | ~1.89 GHz |
 
-Table: The M-series chips with their A-series anchor, engine architecture string, core count, and clock. {#tbl:c12-family}
+Table: The A-series anchor, engine architecture string, core count, and clock of each M-series chip. {#tbl:c12-family}
 
-Three rows are measured on physical silicon: M1 (H13), M2 (a Pro reporting H14g), and M5 (H17s); the M3 and M4 rows are decompile-derived from the per-family device tables and not individually measured, with the A15/M3 generation the one rail that remains unmeasured.
-The M2 measurement closes the middle of the sequence: a seeded classifier trains to the M1 number to the digit, the four fp16 axes match the M1 bit for bit, and a watt-complete device map reproduces the M1 and M5 shape.
-The A14 is thus the A13's numerical twin on every axis measured.
-The fuller silicon-to-target table, the board-type sequence, and the full set of 28 compiler targets are the subject of a later chapter [AppleANE].
+The M1 (H13), M2 (a Pro reporting H14g), and M5 (H17s) rows are measured on physical silicon.
+The base core counts of the M3 and M4 rows are decompile-derived from the per-family device tables, and their clocks are predicted; neither chip is individually measured.
+The A15/M3 generation is the one rail that remains unmeasured.
+The M2 is the measured part in the middle of the sequence.
+For this part, a seeded classifier trains to the M1 test accuracy to the digit and the four fp16 axes match the M1 bit for bit.
+A watt-complete device map of the M2 also reproduces the M1 and M5 shape.
+Thus, the A14 is numerically identical to the A13 on every axis measured.
+The fuller silicon-to-target table, the board-type sequence, and the full set of 28 compiler targets are given in a later chapter [AppleANE].
 
-The rule reads directly off the device tables and is confirmed on the measured parts.
-The live M1 reports the architecture string h13g, the Pro and Max variant of H13, and the M5 compiles to the H17 target and resolves the H17s variant on disk.
-The system frameworks corroborate the sequence: the on-device video upscaler includes exactly the five targets H13 through H17, which are the five Mac generations M1 through M5.
-The target a network needs can thus be named by generation, and the mapping holds without probing the silicon.
+The naming rule is read from the device tables and is confirmed on the measured parts.
+The live M1 reports the architecture string h13g of the Pro and Max variant of H13.
+The M5 compiles to the H17 target and resolves the H17s variant on disk.
+The system frameworks corroborate the sequence, since the on-device video upscaler includes exactly the five targets H13 through H17 of the five Mac generations M1 through M5.
+The target that a network needs can thus be named by generation without probing the silicon.
 
 ## What holds across the family
 
 A network that compiles and runs on one generation compiles and runs on the others.
-The compiler is a single binary that constructs any target on demand, so the program format, operation legality, and datapath are shared, and only a per-target data table changes underneath them.
+This is because the compiler is a single binary that constructs any target on demand.
+Thus, the program format, operation legality, and datapath are shared, whereas a per-target data table is the only part that changes.
 
-The operation limits are properties of the family, not of one chip.
+The operation limits are properties of the family and not of one chip.
 The operations with no hardware path on any current part, such as the product reduction, scatter family, and recurrent cells, are absent on every generation from the M1 through the M5.
-Gated operations arrive at a known generation and stay: the texture-engine sampler operations turn on at the A14, and native sin and cos turn on at the A15.
-A network that avoids them runs everywhere, and a network that uses them runs from its unlock generation forward.
-No operation the M1 can compute is missing on the M5, because each newer engine is an operation superset of the one before it.
+Each gated operation is unlocked at a known generation and remains available in every later one.
+The texture-engine sampler operations are unlocked at the A14 and native sin and cos at the A15.
+A network that avoids the gated operations runs on every generation, whereas a network that uses them runs from its unlock generation forward.
+No operation that the M1 can compute is missing on the M5 because the operation set of each newer engine is a superset of the previous one.
 
-Each generation adds one capability over the one before it, then stops ([table](#tbl:c12-caps)).
+Each later generation adds capabilities over the one before it until the additions stop ([table](#tbl:c12-caps)).
 
 | Generation | Capability added |
 | --- | --- |
@@ -57,37 +65,50 @@ Each generation adds one capability over the one before it, then stops ([table](
 | A16 (M4) | the tensor dimension limit rises from 16384 to 65536, and the fp16 kernel-width ceiling rises from 13 to 15 |
 | A17 (M5) | no operation over A16; the NE-core count scales |
 
-Table: The single capability each engine generation adds, read off the per-target capability bytes. {#tbl:c12-caps}
+Table: The single capability that each engine generation adds, as read from the per-target capability bytes. {#tbl:c12-caps}
 
-The A17 and A18 add no operation over the A16: identical dimension limits, the same texture engine, the same legal operation set, differing only in NE-core count, which scales throughput.
-The dimension limit is not a single number per chip: on the M2 the spatial and contraction extents cap at 16384 while the channel axis caps at 65536, exactly four times the spatial cap.
-The limit thus belongs to the axis an operation uses rather than to the tensor.
+The A17 and A18 add no operation over the A16.
+These three generations have identical dimension limits, the same texture engine, and the same legal operation set.
+The NE-core count, which scales the throughput, is the only difference between them.
+The dimension limit is not a single number per chip.
+For the M2, the spatial and contraction extents are capped at 16384, whereas the channel-axis cap of 65536 is exactly four times this spatial cap.
+Thus, the limit is a property of the axis that an operation uses and not of the tensor.
 
-The newer parts scale the core count and the clock; they do not change the programming model.
-The core count runs 4 on the M1, 8 on its Pro and Max variant, and 16 on the M5, and the operating clock rises from roughly 1.14 GHz to roughly 1.89 GHz across that span.
-The fp16 datapath, the wide accumulator, and the form of the roofline hold across the family unchanged.
-The measured M5 confirms the scaling: about 19.6 fp16 TFLOP/s on the matmul slope and about 14.3 fp16 TFLOP/s on the convolution peak, both from the fused-chain probe on the same network with no source change, against the roofline saturation peak of 18.8 TFLOP/s in Chapter 9.
-A single large matmul above the dispatch floor runs at about 9.5 fp16 TFLOP/s, the M5 analogue of the M1's 4.8, and the engine streams weights at about 145 GB/s over two DRAM read channels, near three times the M1's 51 GB/s.
-Those peaks are set by the larger core count and the higher clock; the datapath, the metric on which the generations compare, is unchanged.
-The working-set threshold moves with the silicon, from near 2 MB on the M1 to a measured 4.72 MB on the M5, scaling with the larger 16-core on-chip memory.
+The newer parts increase the core count and the clock but do not change the programming model.
+The core count is 4 on the M1, 8 on its Pro and Max variant, and 16 on the M5.
+Across that span, the operating clock increases from roughly 1.14 GHz to roughly 1.89 GHz.
+The fp16 datapath, the wide accumulator, and the form of the roofline are unchanged across the family.
+The M5 measurements confirm the scaling.
+For the fused-chain probe on the same network with no source change, the M5 runs at about 19.6 fp16 TFLOP/s on the matmul slope and about 14.3 fp16 TFLOP/s on the convolution peak.
+For comparison, the roofline saturation peak in Chapter 9 is 18.8 TFLOP/s.
+A single large matmul above the dispatch floor runs at about 9.5 fp16 TFLOP/s on the M5, whereas its M1 analog runs at 4.8.
+The M5 engine streams weights over two DRAM read channels at about 145 GB/s, or near three times the 51 GB/s of the M1.
+These peaks are set by the larger core count and the higher clock, whereas the datapath, the metric on which the generations compare, is unchanged.
+The working-set threshold scales with the larger 16-core on-chip memory and increases from near 2 MB on the M1 to a measured 4.72 MB on the M5.
 
 ## One thing that varies
 
-The single property that differs from chip to chip is fp16 numerics.
-The accumulator width is uniform across every engine and the compiler text is identical, so a cross-chip value difference can only come from a data-selected codegen route that changes the order in which fp16 operations combine.
-That surface is limited: most route changes are a numerical no-op, because the wide accumulator absorbs the reordering, and the rest are at a unit in the last place, set by tiling-boundary alignment.
+The fp16 numerics are the single property that differs from chip to chip.
+The accumulator width is uniform across every engine and the compiler text is identical.
+Thus, a cross-chip value difference can only come from a data-selected codegen route that changes the order in which fp16 operations combine.
+This data-selected codegen surface is limited.
+Most route changes are a numerical no-op because the wide accumulator absorbs the reordering.
+The remaining route changes are at a unit in the last place and are set by tiling-boundary alignment.
 
-The cross-generation measurement fixes the scale.
-The same seeded convolutional classifier trained on the M1, M2, and M5 reaches 0.9080, 0.9080, and 0.9070 test accuracy, each deterministic across repeated runs, a difference of one test sample in a thousand between the ends.
-The M2 is exactly on the M1 number, which puts the entire fp16 training drift at the A16 generation rather than spread across the family: the M1 and the M2 are numerical twins, and the gap opens only at the M5.
-That gap is the drift of sub-unit-in-the-last-place fp16 differences compounding over a few hundred training steps, real and negligible.
-The cross-silicon predictions extracted from the device tables were confirmed on the M5: all ten, covering throughput, the working-set threshold, operation limits, texture engine, and fp16 slice behavior, held on the real part.
-The one finite-to-infinity axis, a slice saturation that occurs on the M1, takes the non-saturating route on the M5, as predicted.
+The scale of the variation is measured by training the same seeded convolutional classifier on the M1, M2, and M5.
+The test accuracies of 0.9080, 0.9080, and 0.9070, respectively, are each deterministic across repeated runs.
+The M1 and M5 accuracies differ by one test sample in a thousand, whereas the M2 accuracy equals the M1 accuracy exactly.
+Thus, the entire fp16 training drift is at the A17 generation and is not spread across the family.
+The M1 and the M2 are numerically identical and the gap appears only at the M5.
+This real and negligible gap is the drift of sub-unit-in-the-last-place fp16 differences that compound over a few hundred training steps.
+All ten cross-silicon predictions extracted from the device tables were confirmed on the M5.
+These predictions cover throughput, the working-set threshold, operation limits, the texture engine, and fp16 slice behavior.
+The one finite-to-infinity axis is a slice saturation that occurs on the M1, for which the M5 takes the non-saturating route as predicted.
 
 ## fp16 divergence axes
 
-That data-selected codegen surface reduces to four axes.
-Three of them are at most a unit in the last place, and one is a finite-to-infinity saturation that occurs on the older parts ([table](#tbl:c12-axes)).
+The data-selected codegen surface reduces to four axes.
+Three of these axes are at most a unit in the last place, whereas the fourth is a finite-to-infinity saturation that occurs on the older parts ([table](#tbl:c12-axes)).
 
 | Axis | Mechanism | Effect | Magnitude |
 | --- | --- | --- | --- |
@@ -96,27 +117,34 @@ Three of them are at most a unit in the last place, and one is a finite-to-infin
 | Reduction route | A reduction selects a transpose route or a reshape route by an extent threshold, 192 on the older parts and 384 from the M3 | Reorders partial sums | numerical no-op, the wide accumulator absorbs it |
 | Tiling granularity | The partial-sum tile alignment is set by the patch and core-count fields, granularity near 128 | A sum off a tile boundary loses one rounding increment | at most one unit in the last place |
 
-Table: The four fp16 cross-chip divergence axes, the codegen route each selects, and the bounded magnitude of each. {#tbl:c12-axes}
+Table: The four fp16 cross-chip divergence axes with the codegen route that each selects and its bounded magnitude. {#tbl:c12-axes}
 
-The saturation axis is the only one that changes a finite value into an infinity, and it is magnitude-gated: it triggers only when a width-offset slice contains a value above 4094.
-Measured on the M1 the threshold is exact: a width-offset slice is finite at 4094 and goes to plus or minus infinity at 4100, while the zero-offset control stays finite even at 60000.
-The M2 saturates bit-identically to the M1, which corrects the earlier reading that the non-saturating route arrives at the A14: the saturation persists through the A14 and the M5 is the part that takes the non-saturating route.
-The reduction-then-square fusion never manifests on silicon: the M1, M2, and M5 all measure the unfused result, so that axis is uniform across the family.
-A divergence is thus predictable from a small set of fields without running every chip: a reduction or normalization denominator can differ by at most one unit in the last place where the tiling or route fields differ.
+The saturation axis is the only one that changes a finite value into an infinity.
+This axis is magnitude-gated and triggers only when a width-offset slice contains a value above 4094.
+The threshold measured on the M1 is exact.
+Here, a width-offset slice is finite at 4094 and is plus or minus infinity at 4100, whereas the zero-offset control is finite even at 60000.
+The M2 saturates bit-identically to the M1, which corrects the earlier reading that the non-saturating route is introduced at the A14.
+The saturation persists through the A14, whereas the M5 takes the non-saturating route.
+The reduction-then-square fusion never manifests on silicon.
+The M1, M2, and M5 all measure the unfused result, which makes this axis uniform across the family.
+As a result, a divergence is predictable from a small set of fields without running every chip.
+A reduction or normalization denominator can differ by at most one unit in the last place where the tiling or route fields differ.
 A width-offset slice has saturation risk only when its values can exceed 4094.
 
 ## Targeting and per-chip verification
 
-Choose the generation a network requires from its operation set, then let the program run across every part at and above that generation.
-Verify per chip only the numerics that can move: the cancellation-sensitive reductions, the variance and normalization denominators, and any width-axis slice whose values can exceed the saturation bound.
-Everything else is portable by construction: the same source, the same operation legality, faster on the newer silicon by the core and clock scaling.
+Once the generation that a network requires is chosen from its operation set, the program runs on every part at and above that generation.
+Only the numerics that can differ between chips need per-chip verification.
+These numerics are the cancellation-sensitive reductions, the variance and normalization denominators, and any width-axis slice whose values can exceed the saturation bound.
+Everything else is portable by construction, as the same source has the same operation legality on every part and is faster on the newer silicon by the core and clock scaling.
 
 ## Compiling for a target generation
 
-The compiler constructs any target from its per-chip table, so a developer compiles a program for the oldest generation it must support, then runs it unchanged on every part at and above that generation.
-A static estimate against a target reads back that target's core-and-clock scaling, no silicon required.
+The compiler constructs any target from its per-chip table.
+A program is thus compiled for the oldest generation that it must support, its *floor generation*, and runs unchanged on every part at and above that generation.
+A static estimate for a target returns the core-and-clock scaling of that target without the silicon.
 
-Set the floor generation in the compiler options, then estimate against the newer targets to read the core-and-clock speedup.
+We set the floor generation in the compiler options and estimate for the newer targets to read the core-and-clock speedup.
 
 ```c
 /* The target generation is held in the compiler options as a TargetArchitecture string, */
@@ -133,11 +161,12 @@ e5rt_execution_stream_encode_operation(stream, op);
 e5rt_execution_stream_execute_sync(stream);
 ```
 
-A network compiled to `h13` runs on every generation from the M1 through the M5; estimating the same graph against `h17s` reads back the M5 scaling without the M5 in hand.
+A network compiled to `h13` runs on every generation from the M1 through the M5.
+An estimate of the same graph for `h17s` returns the M5 scaling without an M5 in hand.
 
 ## Reference: per-family scaling constants
 
-Everything this chapter pins down is gathered in [table](#tbl:c12-constants).
+The constants of this chapter are collected in [table](#tbl:c12-constants).
 
 | Quantity | Value | Silicon |
 | --- | --- | --- |
@@ -165,6 +194,6 @@ Everything this chapter pins down is gathered in [table](#tbl:c12-constants).
 | Number of fp16 divergence axes | four | family-wide |
 | Cross-silicon prediction pass | ten of ten | M5/H17s |
 
-Table: The per-family scaling constants and the figures that fix cross-generation behavior, with the silicon each was measured on. {#tbl:c12-constants}
+Table: The per-family scaling constants and the values that determine cross-generation behavior, with the silicon on which each was measured. {#tbl:c12-constants}
 
-Part IV turns from the engine in isolation to the workloads that run on it.
+Part IV considers the workloads that run on the engine instead of the engine in isolation.

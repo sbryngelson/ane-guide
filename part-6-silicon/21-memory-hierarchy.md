@@ -1,18 +1,21 @@
 # 21. Memory hierarchy
 
-> The engine keeps its working data in one on-chip pool.
-> Its 2 MB size, at hardware-abstraction-table field `0x1b8` on the M1, is the dominant size limit.
-> A layer whose largest single operand fits stays on-chip; one that exceeds it is tiled and streamed from DRAM.
-> The pool is interleaved across 64 banks at a 16-byte granule, with the bank index `floor(addr / 16) mod 64`.
+> The working data of the engine is kept in one on-chip pool.
+> The size of this pool is the dominant size limit and, for the M1, is the 2 MB of hardware-abstraction-table field `0x1b8`.
+> A layer stays on-chip when its largest single operand fits in the pool.
+> A larger operand is tiled and streamed from DRAM.
+> The pool is interleaved across 64 banks at a 16-byte granule, which gives the bank index `floor(addr / 16) mod 64`.
 > A compile-time stride optimizer spreads accesses to avoid conflicts.
-> The pool is a compiler-managed scratchpad, not a demand-filled cache.
-> Residency and stride are decided at compile time, so re-reference order does not change which operands are resident.
+> The pool is a compiler-managed scratchpad instead of a demand-filled cache.
+> Residency and stride are decided at compile time, so the re-reference order does not change which operands are resident.
 
-The numbers below come from the engine's hardware-abstraction table, indexed by field offset (for example `0x1b8`); quoted values are the M1/H13 entries.
+The numbers in this chapter are read from the hardware-abstraction table of the engine by field offset (for example, `0x1b8`).
+Quoted values are the M1/H13 entries.
 
 ## 2 MB working-set threshold
 
-The bound shows up first in the matmul lowering, which rejects a resident right-hand operand and streams a tiled copy instead ([listing](#lst:c21-matmul-lower)).
+The bound first appears in the matmul lowering ([listing](#lst:c21-matmul-lower)).
+The lowering rejects a resident right-hand operand whose size is at or above the bound and streams a tiled copy in its place.
 
 ```c
 /* ZinMirMatMul::LowerNEMatMulToNEConv */
@@ -21,28 +24,35 @@ if (GetTensorSizeInBytes(rhs) >= HAL[0x1b8]) {  /* HAL[0x1b8] = 2 MB on M1 */
 }
 ```
 
-Listing: Matmul lowering: reject the resident RHS and stream a tiled copy once the operand reaches the working-set bound. {#lst:c21-matmul-lower}
+Listing: The matmul lowering rejects the resident RHS and streams a tiled copy once the operand size is at or above the working-set bound. {#lst:c21-matmul-lower}
 
-The largest single operand that stays in on-chip SRAM on the M1 is 2 MB, the value at field `0x1b8`, the maximum operand bytes for the SRAM working set.
-The same field is 1 MB on the efficiency-class engine of the M9 part: the value is per-chip.
-The compiler names this field `MemCacheSize`, also `L2Size`, and exposes overrides for it through `fl2-size` and the related cache-mode and allocator options.
+Field `0x1b8` stores the maximum operand bytes for the SRAM working set.
+For the M1, the largest single operand that stays in on-chip SRAM is the 2 MB of this field.
+The value is per-chip, as the same field is 1 MB for the efficiency-class engine of the M9 part.
+The compiler names this field `MemCacheSize` or `L2Size`.
+Overrides for the field are exposed through `fl2-size` and the related cache-mode and allocator options.
 
-A layer runs entirely from the on-chip pool when its largest single operand, the larger of the input activation, weight, or output, fits within this bound.
-For a half-precision tensor the operand byte count is the element count times two.
+A layer runs entirely from the on-chip pool when its largest single operand, the largest of the input activation, weight, and output, fits within this bound.
+For a half-precision tensor, the operand byte count is twice the element count.
 A `[1, 512, 32, 32]` activation is exactly 1 MB and stays resident.
-A `[1, 512, 64, 64]` activation is 4 MB and a `[4096, 4096]` linear weight is 32 MB, and both exceed the bound.
+A `[1, 512, 64, 64]` activation of 4 MB and a `[4096, 4096]` linear weight of 32 MB both exceed the bound.
 
-When the largest operand exceeds `0x1b8`, the compiler tiles it and streams the pieces from DRAM.
-Only one tensor's size enters the comparison; the operands are not summed.
-Past the bound, the streamed tile traffic adds DMA bytes that did not exist below it, so the arithmetic intensity of the layer, the ratio of multiply-accumulate work to bytes moved, falls.
-The design rule that follows is to keep the largest per-layer operand at or under 2 MB by tiling the batch or the spatial extent or by shrinking the channel count, so the layer stays on-chip.
+When the largest operand exceeds the value of field `0x1b8`, the compiler tiles it and streams the tiles from DRAM.
+The comparison uses the size of one tensor and not the sum of the operand sizes.
+Above the bound, the streamed tiles add DMA bytes that are absent below it.
+As a result, the arithmetic intensity of the layer, which is the ratio of multiply-accumulate work to bytes moved, decreases.
+The resulting design rule is to keep the largest per-layer operand under 2 MB so that the layer stays on-chip.
+The operand is kept within this size by tiling the batch or the spatial extent or by shrinking the channel count.
 
-The M5 softens this threshold.
-Its compiler tiles over the batch and the output dimensions together, so neither operand need be fully resident and the crossing is a smooth throughput ramp where the M1 shows a sharp step.
-The working-set cost then appears in DRAM energy per operation, which bottoms near a 2 MB operand and rises beyond about 4 to 5 MB, around the M5 bound of 4.72 MB.
+For the M5, this threshold is softer because its compiler tiles over the batch and the output dimensions together.
+Neither operand need be fully resident, so throughput changes as a smooth ramp across the bound, whereas the M1 shows a sharp step.
+The working-set cost instead appears in the DRAM energy per operation.
+This energy is lowest near a 2 MB operand and increases beyond about 4 to 5 MB, around the M5 bound of 4.72 MB.
 
-The measured throughput threshold is slightly above the table value, near 2.28 to 2.34 MB, because the tiler uses roughly 0.3 MB of double-buffer and alignment margin before it splits the weight.
-Sweeping a batched matrix multiply whose weight grows from 1.25 to 3.1 MB resolves the threshold directly, with a smooth plateau below the bound and a sharp step just above it ([table](#tbl:c21-threshold-sweep)).
+The measured throughput threshold is near 2.28 to 2.34 MB and thus slightly above the table value.
+This is because the tiler uses roughly 0.3 MB of double-buffer and alignment margin before it splits the weight.
+A sweep of a batched matrix multiply whose weight grows from 1.25 to 3.1 MB resolves the threshold directly ([table](#tbl:c21-threshold-sweep)).
+The throughput has a smooth plateau below the bound and a sharp step just above it.
 
 | weight size | throughput, GFLOP/s |
 | --- | --- |
@@ -57,19 +67,20 @@ Sweeping a batched matrix multiply whose weight grows from 1.25 to 3.1 MB resolv
 Table: Measured throughput of a batched matrix multiply as the weight crosses the 2 MB operand bound. {#tbl:c21-threshold-sweep}
 
 Throughput is higher above the threshold than below it.
-Below the bound the whole weight is one resident operand that must fill before compute starts, a serialized stream into the array.
-Above the bound the weight is tiled and double-buffered, so the fill of tile $n + 1$ overlaps compute on tile $n$ and throughput climbs.
-The threshold is at the same 2.31 MB sweeping the grid up or down, so the boundary has no memory state.
+Below the bound, the whole weight is one resident operand that is filled by a serialized stream into the array before compute starts.
+Above the bound, the weight is tiled and double-buffered.
+The fill of tile $n + 1$ then overlaps compute on tile $n$, which increases throughput.
+The threshold is at the same 2.31 MB when the grid is swept up or down, so the boundary has no memory state.
 
 ## 64-bank pool and bank function
 
-The engine interleaves the on-chip pool across 64 banks at a 16-byte granule.
-The bank count is field `0x1c8` and equals 64; the interleave granule is field `0x1c0` and equals 16 bytes.
+The on-chip pool is interleaved across 64 banks at a 16-byte granule.
+The bank count of 64 and the interleave granule of 16 bytes are fields `0x1c8` and `0x1c0`, respectively.
 An address maps to a bank by
 
 $$\mathrm{bank} = \left\lfloor \frac{\mathrm{addr}}{16} \right\rfloor \bmod 64.$$
 
-In compiler terms the two operands are the two table fields directly ([listing](#lst:c21-bank-index)).
+In the compiler, the two operands are read directly from the two table fields ([listing](#lst:c21-bank-index)).
 
 ```c
 /* SRAM/L2 bank index from a byte address */
@@ -78,11 +89,11 @@ unsigned bank(unsigned long addr) {
 }
 ```
 
-Listing: The on-chip bank index computed from a byte address using the interleave granule and the bank count read straight from the table. {#lst:c21-bank-index}
+Listing: The on-chip bank index of a byte address, computed from the interleave granule and the bank count that are read from the table. {#lst:c21-bank-index}
 
-The map is direct and modular: there is no second-level grouping above the 64 banks.
+The map is direct and modular, with no second-level grouping above the 64 banks.
 The bank-conflict optimizer reads the same two table fields and chooses a row stride that spreads accesses across banks.
-Over candidate strides bounded by the maximum stride field `0x1f8`, it selects the stride whose per-bank cost is least ([listing](#lst:c21-bank-optimizer)).
+Among candidate strides bounded by the maximum stride field `0x1f8`, the optimizer selects the stride with the least per-bank cost ([listing](#lst:c21-bank-optimizer)).
 
 ```c
 /* ZinMirBankConflictOptimizer::OptimizeL2StrideMinCost */
@@ -96,23 +107,27 @@ uVar4 = param_1 / uVar1;                  /* stride in 16-byte granules */
     if (fVar10 < best) { best = fVar10; chosen = uVar8; }
 ```
 
-Listing: The bank-conflict optimizer searching candidate row strides and selecting the one with the least per-bank cost. {#lst:c21-bank-optimizer}
+Listing: The bank-conflict optimizer searches candidate row strides and selects the one with the least per-bank cost. {#lst:c21-bank-optimizer}
 
 The cost vector has exactly 64 float entries, one per bank, which fixes the modulus at 64.
-The modelled conflict depth for a row stride $s$ over the 64 banks is
+The modeled conflict depth for a row stride $s$ over the 64 banks is
 
 $$\mathrm{requests} = \left\lceil \frac{\mathrm{rows}}{64 / g} \right\rceil, \qquad g = \gcd\!\left(\frac{s}{16},\ 64\right).$$
 
-The conflict is worst when the granule stride is a high power of two, which drives $g$ up, and is conflict-free when $g = 1$, which gives one request per bank.
-Every accepted stride is a multiple of the 16-byte granule, and the search never proposes a stride above the 2 MB ceiling in field `0x1f8`.
-The on-device throughput period that this structure produces is 64 bytes, which is 32 half-precision elements and four 16-byte granules; that period is the granule-quantized echo of the 64-bank interleave after the optimizer has set the stride.
+The conflict is worst when the granule stride is a high power of two, since such a stride increases $g$.
+For $g = 1$, the stride is conflict-free and there is one request per bank.
+Every accepted stride is a multiple of the 16-byte granule.
+The search never proposes a stride above the 2 MB ceiling in field `0x1f8`.
+This structure produces an on-device throughput period of 64 bytes, or 32 half-precision elements and four 16-byte granules.
+The period results from the 64-bank interleave, quantized to the granule, after the optimizer has set the stride.
 
 There is no runtime replacement policy on the operand path.
-The compiler decides residency and stride at compile time and writes them into the program, which is why the order in which weights are re-referenced does not change which ones are resident.
+The compiler decides residency and stride at compile time and writes them into the program.
+Thus, the order in which weights are re-referenced does not change which weights are resident.
 
 ## Resident vs shared output buffers
 
-Whether a convolution gets a dedicated resident buffer or the shared default turns on the residency-threshold field ([listing](#lst:c21-resident-buffer)).
+The residency-buffer threshold field determines whether a convolution is allocated a dedicated resident buffer or the shared default buffer ([listing](#lst:c21-resident-buffer)).
 
 ```c
 /* ZinIrLocalRegAlloc::AllocateOutputDMADefaultBuffer */
@@ -125,24 +140,28 @@ if (HAL[0x491] == 1 &&
 }
 ```
 
-Listing: The output-buffer allocator deciding between a dedicated resident buffer and the shared default, gated by the residency threshold. {#lst:c21-resident-buffer}
+Listing: The output-buffer allocator chooses between a dedicated resident buffer and the shared default according to the residency-buffer threshold. {#lst:c21-resident-buffer}
 
-A convolution can be given a dedicated on-chip buffer that keeps its output residency across the convolution so the result is not re-streamed.
-Field `0x1f0`, the resident-buffer threshold, decides whether that buffer is allocated by comparison against the convolution's output DMA footprint.
-On the M1 the field is 0, and the allocator skips the dedicated buffer when the footprint is strictly greater than the threshold.
+A convolution can be given a dedicated on-chip buffer that keeps its output resident across the convolution, so that the result is not re-streamed.
+The allocator compares field `0x1f0`, the residency-buffer threshold, with the output DMA footprint of the convolution to decide whether this buffer is allocated.
+The allocator skips the dedicated buffer when the footprint is strictly greater than the threshold.
+For the M1, the field is 0.
 
-With `0x1f0` equal to 0 on the M1, any buffer of at least one destination slot has a footprint greater than 0, so the condition is always true and the M1 always takes the default-buffer branch.
-The dedicated residency buffer is thus never allocated on this chip.
-On the A16-class and M5 parts the same field is 262144, which is 256 KB, so only a convolution whose output DMA footprint exceeds 256 KB receives the dedicated buffer; on the A15 part it is 32768, which is 32 KB.
-The field rises with the larger on-chip pools of the newer parts.
+For `0x1f0` equal to 0, any buffer of at least one destination slot has a footprint greater than 0, so the condition is always true.
+As a result, the M1 always takes the default-buffer branch and never allocates the dedicated resident buffer.
+For the A16-class and M5 parts, the same field is 262144 (256 KB).
+For these parts, only a convolution whose output DMA footprint exceeds 256 KB receives the dedicated buffer.
+For the A15 part, the field is 32768 (32 KB).
+The field increases with the larger on-chip pools of the newer parts.
 
-The dedicated convolution buffer lives in the one on-chip pool.
-It is carved from the same memory as the 2 MB operand working set and the other DMA buffers, aligned to the same 16-byte granule, and its stride runs through the same 64-bank optimizer.
-Field `0x1f0` decides only whether a convolution's output residency gets its own named sub-allocation in that one pool.
-The kernel-coefficient store is a distinct on-chip budget: 64 KB on the M1, separate from the 2 MB operand working set.
+The dedicated convolution buffer is allocated in the one on-chip pool.
+The buffer uses the same memory as the 2 MB operand working set and the other DMA buffers and is aligned to the same 16-byte granule.
+Its stride is set by the same 64-bank optimizer.
+Field `0x1f0` decides only whether the output residency of a convolution has a named sub-allocation in that pool.
+The kernel-coefficient store is a distinct on-chip budget, which is 64 KB for the M1 and separate from the 2 MB operand working set.
 
-The on-chip granules are finer than the page granule at which buffers are mapped into the engine's address space.
-Three alignment scales coexist on the M1: the 16-byte DMA-width granule of field `0x1c0`, a 256-byte segment alignment, and the 16 KB page at which buffers map to the engine.
+The on-chip granules are finer than the page granule at which buffers are mapped into the address space of the engine.
+The three alignment scales of the M1 are the 16-byte DMA-width granule of field `0x1c0`, a 256-byte segment alignment, and the 16 KB page at which buffers are mapped to the engine.
 
 ## Two-stage address translation
 
@@ -181,7 +200,7 @@ The address-translation registers and the full fault path are the subject of cha
 
 ## Hierarchy on the M1
 
-The on-chip levels and their M1/H13 values are gathered in [table](#tbl:c21-hierarchy).
+[Table](#tbl:c21-hierarchy) lists the on-chip levels and their M1/H13 values.
 
 | Level | M1/H13 value | Table field | Role |
 | --- | --- | --- | --- |
@@ -193,7 +212,7 @@ The on-chip levels and their M1/H13 values are gathered in [table](#tbl:c21-hier
 | Residency-buffer threshold | 0 | `0x1f0` | over this footprint, skip the dedicated buffer; 0 means M1 never allocates one |
 | Kernel-coefficient store | 64 KB | `0x200` | on-chip weight-coefficient budget at `0x200`/`0x210`, with the 64 KB-or-16 MB mode select at `0x288`, distinct from the operand working set |
 
-Table: The on-chip memory levels on the M1, each with its value, hardware-abstraction-table field, and role. {#tbl:c21-hierarchy}
+Table: The on-chip memory levels of the M1 with the value, hardware-abstraction-table field, and role of each. {#tbl:c21-hierarchy}
 
 The residency-buffer threshold is the field that varies most across parts ([table](#tbl:c21-residency-gens)).
 
@@ -203,9 +222,9 @@ The residency-buffer threshold is the field that varies most across parts ([tabl
 | A15-class | 32 KB | dedicated buffer when convolution output footprint exceeds 32 KB |
 | A16-class and M5 | 256 KB | dedicated buffer when convolution output footprint exceeds 256 KB |
 
-Table: The residency-buffer threshold across generations and its effect on whether a dedicated convolution output buffer is allocated. {#tbl:c21-residency-gens}
+Table: The residency-buffer threshold for each generation and its effect on the allocation of a dedicated convolution output buffer. {#tbl:c21-residency-gens}
 
-The levels stack from unified DRAM at the bottom, up through the on-chip working set and its 64 banks, into the multiply-accumulate array, as [figure](#fig:c21-hierarchy) draws them.
+[Figure](#fig:c21-hierarchy) shows the levels in order, from unified DRAM at the bottom through the on-chip working set and its 64 banks to the multiply-accumulate array.
 
 ```mermaid
 %% caption: The memory hierarchy, with unified DRAM at the bottom, the on-chip SRAM working set and its 2 MB threshold, and the 64-bank interleave feeding the multiply-accumulate array. {#fig:c21-hierarchy}

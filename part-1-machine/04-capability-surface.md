@@ -1,32 +1,39 @@
 # 4. Capability surface
 
-> The engine natively runs what on-device perception networks are built from: convolution, matrix multiply, fused attention, the normalizations, the activations, and data movement, all from the M1 onward.
-> Another set has no hardware path on any family, among them reduce_prod, the scatter family, and the recurrent cells.
-> A network that needs one of those rewrites it.
-> Some operations are family-gated: the texture-engine sampler arrives on the A14, sin and cos on the A15.
+> The engine natively runs the operations that on-device perception networks are built from.
+> Convolution, matrix multiply, fused attention, the normalizations, the activations, and data movement are native from the M1 onward.
+> Another set of operations has no hardware path on any family, among them reduce_prod, the scatter family, and the recurrent cells.
+> A network that needs one of those operations reformulates it.
+> Some operations are family-gated, including the texture-engine sampler from the A14 and sin and cos from the A15.
 > A capability attested at one layer is not a reachable operation.
-> Three-dimensional convolution has a capability byte yet fails backend lowering on every device, so only a compile-and-run confirms an operation.
+> Three-dimensional convolution has a capability byte and still fails backend lowering on every device.
+> Thus, only a compile-and-run confirms an operation.
 
-What the engine will run is a fixed vocabulary of tensor operations.
-The full operation-by-device table is Appendix A; this chapter gives its shape and the rules for fitting work to the engine.
+The engine runs a fixed vocabulary of tensor operations.
+This chapter summarizes the full operation-by-device table of Appendix A and states the rules for fitting work to the engine.
 
 ## What fits
 
 The engine runs the operations that on-device perception networks are built from.
-Convolution and matrix multiply are at the center, the normalizations and activations around them, and data-movement operations between the compute steps.
+Convolution and matrix multiply are central, with the normalizations and activations around them and data-movement operations between the compute steps.
 
-Two-dimensional convolution is native, including the transpose (deconvolution) and the dilated, depthwise, and grouped forms, with kernel and tensor sizes bounded by the per-chip limits in Appendix A.
-The compiler selects a Winograd path for eligible 3x3 stride-1 convolutions without any caller action.
-Matrix multiply and fully-connected layers are native and fold into the convolution datapath when the operand fits the on-chip working set, tiling when it does not.
-Attention runs as a fused operation: scaled dot-product attention runs on the matrix-multiply and softmax path, native on every family from the M1 onward and not gated behind the texture engine.
+Two-dimensional convolution is native, including the transpose (deconvolution), dilated, depthwise, and grouped forms.
+The per-chip limits in Appendix A bound the kernel and tensor sizes.
+For eligible 3x3 stride-1 convolutions, the compiler selects a Winograd path without any caller action.
+Matrix multiply and fully-connected layers are native and are folded into the convolution datapath when the operand fits the on-chip working set and tiled when it does not.
+Attention is a fused operation in which scaled dot-product attention runs on the matrix-multiply and softmax path.
+This fused operation is native on every family from the M1 onward and is not gated behind the texture engine.
 
-The common normalizations all run: layer, instance, group, and L2 normalization, plus batch normalization folded to an affine at inference.
-Pooling (average, max, and L2) is native, as are the elementwise arithmetic and comparison operations.
-The activation set covers ReLU and its variants, sigmoid, tanh, gelu, swish, softmax, erf, exp, and log, which evaluate through the lookup tables described in chapter 3; that table is a programmable piecewise-linear curve, and chapter 26 covers reaching an arbitrary pointwise function through it.
-Data movement is native for reshape, flatten, expand, squeeze, transpose, concat, split, stack, constant pad, and slice, all descriptor edits or DMA operations.
-A reduction or transpose over a large axis switches to a tiled route at a per-chip threshold, at no change to the result.
+The common normalizations (layer, instance, group, and L2) all run, as does batch normalization folded to an affine at inference.
+Pooling (average, max, and L2) and the elementwise arithmetic and comparison operations are native.
+The activation set contains ReLU and its variants, sigmoid, tanh, gelu, swish, softmax, erf, exp, and log.
+These activations are evaluated through the lookup tables described in chapter 3.
+The lookup table is a programmable piecewise-linear curve.
+Chapter 26 describes how an arbitrary pointwise function is evaluated through it.
+Data movement is native for reshape, flatten, expand, squeeze, transpose, concat, split, stack, constant pad, and slice, all of which are descriptor edits or DMA operations.
+A reduction or transpose over a large axis switches to a tiled route at a per-chip threshold without a change to the result.
 
-The backend represents these operations in its own dialect, `anec.*`, one level below the frontend intermediate language.
+One level below the frontend intermediate language, the backend represents these operations in its `anec.*` dialect.
 [Listing](#lst:c4-anec-dialect) gives the signatures for the core operations.
 
 ```mlir
@@ -45,21 +52,23 @@ anec.matmul(%lhs, %rhs) { transpose_lhs, transpose_rhs }
 anec.layer_norm(%input) { groups, epsilon, axis }   // gamma and beta fold in
 ```
 
-Listing: The backend dialect signatures for convolution, matrix multiply, and normalization, with the operands and attributes the compiler expects. {#lst:c4-anec-dialect}
+Listing: The backend dialect signatures for convolution, matrix multiply, and normalization, with the operands and attributes that the compiler expects. {#lst:c4-anec-dialect}
 
-The tensor layout the compiler reasons about is five-dimensional, `N` batch, `D` depth, `C` channel, `H`, `W`, with a maximum rank of five, and transforms act only on the last four dimensions.
+The compiler uses a five-dimensional tensor layout of `N` batch, `D` depth, `C` channel, `H`, and `W`.
+The maximum rank is five and transforms act only on the last four dimensions.
 
 ## Hard limits
 
 Some operations have no hardware path on any current family.
-They do not run on the engine and must be computed off-engine or reformulated.
-The confirmed cases, unsupported on every family from the M1 through the M5, are: reduce_prod, the scatter family (scatter, scatter along axis, scatter ND), mod, one_hot, non_zero, band_part, reverse_sequence, shape, sliding_windows, the logical and, or, and xor operations, the recurrent gru, lstm, and rnn cells, the inverse and hyperbolic trigonometric functions, and the random-sampling operations other than the uniform generator.
-A network that needs one of these rewrites it: a product reduction through log-sum-exp, logical-and through a minimum, recurrent cell through an unrolled fixed-trip-count graph.
+These operations do not run on the engine and must be computed off-engine or reformulated.
+The cases confirmed as unsupported on every family from the M1 through the M5 are reduce_prod, the scatter family (scatter, scatter along axis, scatter ND), mod, one_hot, non_zero, band_part, reverse_sequence, shape, sliding_windows, the logical and, or, and xor operations, the recurrent gru, lstm, and rnn cells, the inverse and hyperbolic trigonometric functions, and the random-sampling operations other than the uniform generator.
+For a network that needs one of these operations, a product reduction is rewritten through log-sum-exp, a logical-and through a minimum, and a recurrent cell through an unrolled fixed-trip-count graph.
 
-A second class is family-gated, and Appendix A gives the chip that enables each.
-Gather on the M1 takes a software path valid only for a batch of one, depth of one, and three-element index channel, and is rejected outside it.
-The texture-engine operations (resize as a hardware sampler, crop-resize, resample, affine) are absent on the M1 and arrive on the A14 generation.
-Trigonometric sin and cos are native only from the A15 generation; the M1 and the A14 reject them and decompose on the host.
+Appendix A gives the enabling chip for each operation of a second, family-gated class.
+Gather on the M1 uses a software path that is valid only for a batch of one, a depth of one, and a three-element index channel, and it is rejected outside this envelope.
+The texture-engine operations (resize as a hardware sampler, crop-resize, resample, affine) are absent on the M1 and are first available on the A14 generation.
+Trigonometric sin and cos are native only from the A15 generation.
+For the M1 and the A14, they are rejected and decomposed on the host.
 
 [Table](#tbl:c4-op-classes) groups the operation classes by status.
 
@@ -86,12 +95,13 @@ Table: Operation classes by status, from native on every family through limited 
 
 ## Type limits
 
-The datapath is fp16, as chapter 3 shows.
-An fp32, int32, or bf16 annotation is accepted at the frontend and implemented nowhere below it, so it never reaches the silicon as wider arithmetic.
-The compiler rejects a cast to int32 on the M1, and bf16 is not usable as a program input or output dtype.
-Requesting a wider type gains no precision: the multiply, activation tables, and output port are fp16 regardless, and only the accumulator is wide.
+As chapter 3 shows, the datapath is fp16.
+An fp32, int32, or bf16 annotation is accepted at the frontend and implemented nowhere below it, so it never results in wider arithmetic on the silicon.
+The compiler rejects a cast to int32 on the M1.
+The bf16 type is not usable as a program input or output dtype.
+A request for a wider type gains no precision because the multiply, activation tables, and output port are fp16 regardless of the request and only the accumulator is wide.
 
-The fp16 and wider-type paths part by requested dtype ([figure](#fig:c4-dtype-route)).
+The requested dtype of an operation selects between the fp16 route and the wider-type routes ([figure](#fig:c4-dtype-route)).
 
 ```mermaid
 %% caption: How a requested operation dtype routes on the engine. {#fig:c4-dtype-route}
@@ -105,29 +115,33 @@ flowchart TD
 
 ## Attested is not reachable
 
-A hardware capability bit, or an operation the compiler appears to accept, does not guarantee a reachable, correct operation on the direct path.
-Capability is attested at one layer and must be confirmed at the layer that runs the work.
+Neither a hardware capability bit nor an operation that the compiler appears to accept guarantees a reachable, correct operation on the direct path.
+A capability is attested at one layer and must be confirmed at the layer that runs the work.
 
-The case that fixes the rule is three-dimensional convolution.
-It is advertised by a hardware capability byte and recognized by the compiler frontend, yet it fails backend lowering on every device mask: the operation exists in the attestation and does not run.
+Three-dimensional convolution establishes this rule, since it is advertised by a hardware capability byte and recognized by the compiler frontend and still fails backend lowering on every device mask.
+The operation exists in the attestation and does not run.
 The gap appears in the other direction too.
-On the M1 the top-k, sort, and dynamic-slice validators are all callable, yet the code generator rejects all three.
-A capability advertised in a table, recognized by a frontend, or validated by a checker is a claim about one layer; only a compile-and-run on the target confirms the operation at the layer that executes it.
+For the M1, the top-k, sort, and dynamic-slice validators are all callable, but the code generator rejects all three operations.
+A capability that is advertised in a table, recognized by a frontend, or validated by a checker is a claim about one layer.
+Only a compile-and-run on the target confirms the operation at the layer that executes it.
 
-The guide reports a reachable surface rather than the advertised one.
-Every operation marked native in Appendix A was compiled and run on the M1.
-The advertised surface is the larger, and the difference is the operations that pass an earlier check and fail at code generation or backend lowering.
-This account extends and partly corrects the documented convertible operation set, which lists operations the public converter accepts rather than the operations that lower to the engine [AppleCoreMLTools].
+The guide reports the reachable surface instead of the advertised one.
+We compiled and ran every operation marked native in Appendix A on the M1.
+The advertised surface is larger by the operations that pass an earlier check and fail at code generation or backend lowering.
+This account extends and partly corrects the documented convertible operation set [AppleCoreMLTools].
+That set lists the operations that the public converter accepts instead of the operations that lower to the engine.
 
 ## Two compile routes
 
-The engine has two compile routes with different capability gates, and an operation's availability can differ between them on the same chip.
-The intermediate-language route is gated by the per-operation family floor: an operation is native when the chip family is at or above the operation's floor, and below the floor the compiler decomposes or rejects it.
-The bridge route authors a fused layer directly and is gated by the hardware-abstraction-layer feature bytes rather than the family floor ([table](#tbl:c4-gate-bytes)).
-The clear example is the whole-tensor argument-maximum.
-On the intermediate-language route it is gated to the A15 generation and is rejected on the M1, yet on the bridge route it runs correctly on the M1, because the feature byte that gates it is already set on the A13.
-The same structure explains the other direction.
-Native sin and cos have no bridge route, so they stay on the intermediate-language route and are rejected on the M1, while the rank and sort operations have a bridge route that is rejected at code generation on the M1.
+The engine has two compile routes with different capability gates, so the availability of an operation can differ between them on the same chip.
+The intermediate-language route is gated by the per-operation family floor.
+An operation is native when the chip family is at or above its floor and is decomposed or rejected by the compiler below that floor.
+The bridge route, in which a fused layer is authored directly, is gated by the hardware-abstraction-layer feature bytes instead of the family floor ([table](#tbl:c4-gate-bytes)).
+For example, the intermediate-language route gates the whole-tensor argument-maximum to the A15 generation and rejects it on the M1.
+However, this operation runs correctly on the M1 through the bridge route because the feature byte that gates it is already set on the A13.
+The same structure explains the cases in the other direction.
+Native sin and cos have no bridge route, so they stay on the intermediate-language route and are rejected on the M1.
+The rank and sort operations have a bridge route, but it is rejected at code generation on the M1.
 
 | Capability | Gate byte | older | A13 / M1 | A14 | A15 |
 | --- | --- | --- | --- | --- | --- |
@@ -144,9 +158,10 @@ Table: The hardware-abstraction-layer feature bytes that gate the bridge-route c
 ## Confirming an operation on the target
 
 Because attestation is not reachability, an operation is confirmed by compiling the graph to the chip target and running it.
-A graph that lowers and runs on the target is reachable there; a graph that the compiler rejects names the operation and the layer that refused it.
+A graph that lowers and runs on the target is reachable there.
+For a graph that the compiler rejects, the rejection names the operation and the layer that refused it.
 
-The graph compiles against the target and runs before an operation is relied on, one operation at a time ([listing](#lst:c4-confirm-op)).
+The graph is compiled against the target and run for one operation at a time before that operation is relied on ([listing](#lst:c4-confirm-op)).
 
 ```python
 # Confirm one operation on a target by compiling a graph that contains ONLY
@@ -189,8 +204,9 @@ Listing: Confirming one operation on a target by compiling a single-op graph and
 
 ## Reference: the per-chip shape limits
 
-The operations that run have per-chip shape and kernel limits, read from the compiler's hardware-abstraction-layer tables.
-The headline limits separate the M1 from the M5 by a factor of four on the tensor extent and by a step on the kernel size; the full table is Appendix A.
+The per-chip shape and kernel limits of the operations that run are read from the compiler's hardware-abstraction-layer tables.
+The headline limits of the M1 and the M5 differ by a factor of four in the tensor extent and by a step in the kernel size.
+Appendix A contains the full table.
 [Table](#tbl:c4-shape-limits) gives the per-generation kernel and tensor shape limits.
 
 | Limit | older | A13 / M1 | A14 | A15 | A16+ (M5) |
@@ -208,31 +224,43 @@ The headline limits separate the M1 from the M5 by a factor of four on the tenso
 
 Table: The per-generation kernel and tensor shape limits, decoded from the compiler's hardware-abstraction-layer tables, M1 measured. {#tbl:c4-shape-limits}
 
-A caller meets two per-operation envelopes early, both hard limits.
-The matrix-multiply operation requires the depth axis to be 1 on both operands, and the fully-connected operation rejects an input of rank 5 or more.
-The software gather path on the M1 is valid only inside a small envelope: the data batch and depth must be 1, the index channel must be 3, the index width and depth must be 1, and the gather-axis count must be 3.
-Outside it the compiler aborts rather than falling back.
+Three per-operation envelopes are hard limits that a caller encounters early.
+The matrix-multiply operation requires the depth axis to be 1 on both operands.
+The fully-connected operation rejects an input of rank 5 or more.
+The software gather path on the M1 is valid only inside a small envelope in which the data batch and depth are 1, the index channel is 3, the index width and depth are 1, and the gather-axis count is 3.
+Outside this envelope, the compiler aborts instead of falling back.
 
 ## Reference: the compile-legal envelope
 
-The shape limits above bound the operations that run; a second set of rules bounds the programs the compiler accepts at all.
-These were measured compile-only on the M1, building each graph and calling the compiler inside a guard, never running the result, so a rejected program names its layer without provoking the firmware.
-Two layers refuse a program: a Python-side check in the frontend, before anything reaches the device, and the on-device compiler, which validates and returns an Espresso exception.
+The shape limits above bound the operations that run, whereas a second set of rules bounds the programs that the compiler accepts at all.
+We measured these rules compile-only on the M1 by building each graph and calling the compiler inside a guard without running the result.
+As a result, the layer that rejects a program is identified without provoking the firmware.
+The two layers that refuse a program are a Python-side check in the frontend, which runs before anything is sent to the device, and the on-device compiler, which validates the program and returns an Espresso exception.
 
-A tensor has a maximum rank of five, the `N, D, C, H, W` layout of the per-chip limits, and the frontend rejects a graph that builds a rank-6 tensor.
-Per-operation support is narrower than the generic rank cap: a rank-5 batched matrix multiply builds yet the on-device matrix-multiply backend rejects it, and convolution is pinned to four-dimensional `NCHW` input.
-Each axis is capped at $2^{14}$, the 16384 tensor extent of the M1, applied per-axis rather than to the last axis alone: the matrix-multiply output and contraction dims, both elementwise axes, and the rank-1 length all accept 16384 and reject 16385.
-The convolution input-channel and output-channel dims escape this cap, both `Cin` and `Cout` of 16385 compile, while the convolution input spatial axis obeys it.
-Size-1 dims and the rank-0 scalar are legal and compile; a zero-size dim is the one degenerate shape the on-device validator rejects, as a type mismatch, since the frontend does not pre-screen it.
+The maximum tensor rank is five, as in the `N, D, C, H, W` layout of the per-chip limits.
+The frontend rejects a graph that builds a rank-6 tensor.
+Per-operation support is narrower than the generic rank cap.
+A rank-5 batched matrix multiply builds, but the on-device matrix-multiply backend rejects it.
+Convolution is restricted to four-dimensional `NCHW` input.
+The axis cap of $2^{14}$, the 16384 tensor extent of the M1, applies to each axis instead of to the last axis alone.
+The matrix-multiply output and contraction dims, both elementwise axes, and the rank-1 length all accept 16384 and reject 16385.
+The convolution input-channel and output-channel dims are not subject to this cap, as both `Cin` and `Cout` of 16385 compile.
+However, the convolution input spatial axis is subject to the cap.
+Size-1 dims and the rank-0 scalar are legal and compile.
+A zero-size dim is the one degenerate shape that the on-device validator rejects.
+Since the frontend does not pre-screen this shape, the validator rejects it as a type mismatch.
 
 Program inputs are `fp16` or `uint8` only.
-The `fp16` input is the compute type; the `uint8` input supplies only the in-graph dequantization path for an integer image input, not an `add` or `matmul` directly, and the frontend rejects any other input dtype.
-Weight constants accept any float numpy dtype, with `fp32` constants down-cast to `fp16`, while the compiler rejects integer-typed weights.
-Convolution pre-screens the kernel width in the frontend, rejecting a width above 15 on the M1, while the fp16 datapath caps it lower at 13 as the limit table above shows, so an fp16 kernel of width 14 or 15 still rejects at lowering.
+The `fp16` input is the compute type, whereas the `uint8` input supplies only the in-graph dequantization path for an integer image input and not an `add` or `matmul` directly.
+The frontend rejects any other input dtype.
+Weight constants can have any float numpy dtype, with `fp32` constants down-cast to `fp16`, whereas the compiler rejects integer-typed weights.
+For convolution, the frontend pre-screens the kernel width and rejects a width above 15 on the M1.
+As the limit table above shows, the fp16 datapath caps the width at the lower value of 13.
+Thus, an fp16 kernel of width 14 or 15 is still rejected at lowering.
 The kernel height is unconstrained, so a 16x3 kernel compiles and a 3x16 kernel does not.
-Stride, dilation, grouped and depthwise forms, and padding wider than the input all compile; the on-device compiler rejects an indivisible group count.
+Stride, dilation, grouped and depthwise forms, and padding wider than the input all compile, though the on-device compiler rejects an indivisible group count.
 
-[Table](#tbl:c4-compile-envelope) records each compile-legal probe with its result, the layer that ruled on it, and the message the rejecting layer returns.
+[Table](#tbl:c4-compile-envelope) lists each compile-legal probe with its result, the layer that ruled on it, and the message that the rejecting layer returns.
 
 | Probe | Result | Layer | Compiler message |
 | --- | --- | --- | --- |

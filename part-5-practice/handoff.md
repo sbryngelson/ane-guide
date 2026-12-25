@@ -1,16 +1,17 @@
 # Interlude. Below the API: how the engine works
 
 > A reader who only dispatches work to the engine can stop at the end of Part V.
-> The back half is the mechanism beneath the programming surface.
-> Read it to reason about a numeric result, to predict an unmeasured chip, or to debug a compile failure.
+> The back half of the guide describes the mechanism beneath the programming surface.
+> This mechanism is needed to reason about a numeric result, to predict an unmeasured chip, or to debug a compile failure.
 
-Parts I through V describe the engine as a developer uses it: what it computes, how to reach it, how it performs, what it suits, and how to fit work to it.
-That account stops at the programming surface.
-The rest of the guide goes beneath that surface, to the chip and the system around it.
+Parts I through V describe the engine as a developer uses it.
+They cover what the engine computes, how it is accessed, how it performs, which work suits it, and how work is fitted to it.
+This account ends at the programming surface.
+The chip and the system around it are beneath that surface and are the subject of the rest of the guide.
 
-The back half is written at a lower level than the front half, and shows the structures, registers, and command protocol directly.
+The back half is written at a lower level than the front half and shows the structures, registers, and command protocol directly.
 
-Four back-half parts and the back matter divide the work ([table](#tbl:handoff-backhalf)).
+The material is divided among four back-half parts and the back matter ([table](#tbl:handoff-backhalf)).
 
 ```{=latex}
 \renewcommand{\thetable}{I.\arabic{table}}\setcounter{table}{0}
@@ -24,7 +25,7 @@ Four back-half parts and the back matter divide the work ([table](#tbl:handoff-b
 | IX. Cross-Silicon Reference | The full target set, per-family code generation, and the upper tier | To compile for and reason about chips other than the one in hand |
 | Back matter | The methodology, the open questions, and the reference appendices | To trust the numbers and to find a specific value |
 
-Table: The back-half parts and the back matter, each with its subject and the reader it serves. {#tbl:handoff-backhalf}
+Table: Subject and intended reader of each back-half part and of the back matter. {#tbl:handoff-backhalf}
 
 ```{=latex}
 \renewcommand{\thetable}{\thechapter.\arabic{table}}

@@ -1,12 +1,14 @@
 # Appendix B. Hidden-layer catalog
 
-> This appendix is the reference catalog of the hardware-native layer kinds reached by authoring the network description directly, behind chapter 26.
+> This appendix is the reference catalog for chapter 26 and lists the hardware-native layer kinds that are reachable by authoring the network description directly.
 
-Every row is a native descriptor the conversion path never emits: the descriptor and its `_ANECValidate<Name>Layer` checker are present in the compiler on every target, and the layer is reached by handing the compiler a Unit whose `Type` is the native name and whose `Params` list the attributes the matching `ZinParse<Name>Unit` parser reads.
+Every row of the catalog is a native descriptor that the conversion path never emits.
+The descriptor and its `_ANECValidate<Name>Layer` validator are present in the compiler on every target.
+A layer is reached by giving the compiler a Unit whose `Type` is the native name and whose `Params` list the attributes that the matching `ZinParse<Name>Unit` parser reads.
 
 ## Catalog
 
-Each native layer kind appears in [table](#tbl:apb-catalog) with what it computes, its netplist `Type` and compiler symbol, and its family gate.
+[Table](#tbl:apb-catalog) lists each native layer kind with what it computes, its netplist `Type` and compiler symbol, and its family gate.
 
 | Layer kind | What it computes | Netplist `Type` and compiler symbol | Family gate |
 | --- | --- | --- | --- |
@@ -28,27 +30,35 @@ Each native layer kind appears in [table](#tbl:apb-catalog) with what it compute
 | Runtime-offset dynamic slice | A window $x[\text{start} : \text{start} + \text{SliceSize}]$ whose start is bound as a constant or runtime index | `DynamicSlice`; reached by the MIL `slice_by_index` path. Keys: `DynamicSliceAxisOrder`, `DynamicSliceInfo`, `CoordinateInfo`, `PaddingInfo`, `BackgroundValue` | Validator callable on the M1, but the code generator rejects `DynamicSlice` there; runs on later families |
 | Tile, concatenate, and reshape utilities | Flatten as an NCHW identity reshape, inference-time dropout as identity, and broadcast of a length-1 axis | `Flatten`, `Dropout` (rate 0), `Broadcast` (keys `Dimension`, `Size`) | All families from the M1 onward |
 
-Table: The hidden-layer catalog. {#tbl:apb-catalog}
+Table: The hidden-layer catalog of native layer kinds that are reachable by direct authoring. {#tbl:apb-catalog}
 
 ## Arch-gated negatives
 
-Three rows above name layers a later chip accepts and the M1 rejects, by the family gates of chapter 12.
-`GlobalArgMinMax` is gated to the A15 generation and rejected on the M1.
-`MinMaxNormalization` with a Channel reduction is arch-gated and rejected on the M1, while its Width and Height reductions run.
-The texture-engine samplers (resize, crop-and-resize, grid resample, and the affine spatial transform) are accepted from the A14 generation and rejected on the M1, where the compiler reports that the affine transform is not supported on this architecture.
-They are part of the same gated family but are not authored as netplist Units here.
+Three rows above name layers that a later chip accepts and the M1 rejects under the family gates of chapter 12.
+`GlobalArgMinMax` is gated to the A15 generation and is rejected on the M1.
+For `MinMaxNormalization`, the Channel reduction is arch-gated and rejected on the M1, whereas the Width and Height reductions run.
+The texture-engine samplers (resize, crop-and-resize, grid resample, and the affine spatial transform) are accepted from the A14 generation and rejected on the M1.
+For the M1, the compiler reports that the affine transform is not supported on this architecture.
+These samplers are part of the same gated family but are not authored as netplist Units here.
 
-A second class of rejection is not a family gate but the attested-is-not-reachable rule of chapter 4: the `Sort` and `DynamicSlice` validators are callable on the M1, yet the code generator rejects both, and `TopK` is accepted only outside the $\{3, 4\}$ band.
+A second class of rejection is due to the attested-is-not-reachable rule of chapter 4 and is not a family gate.
+The `Sort` and `DynamicSlice` validators are callable on the M1, yet the code generator rejects both layers.
+`TopK` is accepted only outside the $\{3, 4\}$ band.
 An authored layer is confirmed only by a compile-and-run on the target.
 
 ## Validator gate set
 
-Every authored layer passes through one per-layer validator, the `_ANECValidate<Op>Layer` family, of which 55 symbols are exported and 50 are per-layer.
-The compiler runs the same validators in two roles: the segmenter dry-runs them through `_ANECValidateNetworkCreate` to decide engine eligibility, and the back-end legalizer re-runs them during a real compile, so the dry-run prediction never drifts from the compile result.
+Every authored layer is checked by one per-layer validator of the `_ANECValidate<Op>Layer` family.
+Of the 55 exported symbols in this family, 50 are per-layer validators.
 The five non-layer exports are `_ANECValidate`, `_ANECValidateNetworkCreate`, `_ANECValidateMPSModule`, `_ANECValidateMPSModuleCreate`, and `_ANECValidateMutableProcedureInfo`.
 
-Each validator reads a fixed bottom (input-tensor) count and a per-chip feature byte from the hardware-abstraction layer, and rejects with a measured literal string.
-[Table](#tbl:apb-validator-gates) reproduces those gates for the validators that guard the authored and bridge-reachable layers, with the bottom count, constraint, and reject string for each.
+The compiler runs the same validators in two roles.
+They are dry-run by the segmenter through `_ANECValidateNetworkCreate` to decide engine eligibility and run again by the back-end legalizer during a real compile.
+As a result, the dry-run prediction never differs from the compile result.
+
+Each validator reads a fixed bottom (input-tensor) count and a per-chip feature byte from the hardware-abstraction layer.
+A layer that fails these checks is rejected with a measured literal string.
+[Table](#tbl:apb-validator-gates) lists the bottom count, the gate and constraint, and the reject string for each validator of an authored or bridge-reachable layer.
 
 | Validator | Bottoms | Gate and constraint | Reject string |
 | --- | --- | --- | --- |
@@ -85,8 +95,11 @@ Each validator reads a fixed bottom (input-tensor) count and a per-chip feature 
 | `RingBufferWriter` | 2 | the writer must connect to a live-state buffer; circular mode arch-gated | `Circular buffer is not supported on this architecture` |
 | `NMS` | 2 or more | boxes channel 4; runs only on a CPU or GPU backend, never engine-native | (passes validation, not engine-native) |
 
-Table: The per-layer validator gates. {#tbl:apb-validator-gates}
+Table: Gates of the per-layer validators for the authored and bridge-reachable layers. {#tbl:apb-validator-gates}
 
-The validators are public exported symbols, so they are callable from user space, and this is the basis of the precompile predictor: a callable validator marks a schema-gated layer reachable by direct authoring.
-A callable validator that accepts the schema does not guarantee the layer compiles, which is why the `Sort`, `TopK`, `DynamicSlice`, and the M1 `CropResize` rows pass the validator and fail at hardware-executable lowering.
-One opcode-surface gap holds the other way: the RCAS and Reverse operations have an internal semantics validator but no exported per-layer symbol, so they are not reachable by direct authoring through this route.
+The validators are public exported symbols and so are callable from user space.
+The precompile predictor is based on this property, since a callable validator marks a schema-gated layer as reachable by direct authoring.
+However, a callable validator that accepts the schema does not guarantee that the layer compiles.
+This is why the `Sort`, `TopK`, `DynamicSlice`, and the M1 `CropResize` rows pass the validator and fail at hardware-executable lowering.
+For the RCAS and Reverse operations, one opcode-surface gap is in the opposite direction.
+These operations have an internal semantics validator but no exported per-layer symbol and are thus not reachable by direct authoring through this route.

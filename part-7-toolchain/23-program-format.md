@@ -1,12 +1,13 @@
 # 23. Program and container format
 
-> A compiled network reaches the engine as two layered files.
-> The upper one is a dispatch descriptor, a FlatBuffer that names the operations and binds the buffers.
-> Beneath it the hardware container is a Mach-O-shaped file with the magic `0xbeefface`, holding the register-write program and the weight banks.
-> The descriptor tracks dispatch count, not operation count.
-> A fused graph of any depth reduces to one inference operation bracketed by input and output casts, and a bridge cut adds one per segment.
-> Between them is the hardware task descriptor `ZinAneTdHw_v10`, a register image in seven groups.
-> It serializes sparsely as 44-byte records whose buffer bases are relocation slots resolved at load.
+> A compiled network is delivered to the engine as two layered files.
+> The upper file is the dispatch descriptor, a FlatBuffer that names the operations and binds the buffers.
+> The lower file is the hardware container, a Mach-O-shaped file with the magic `0xbeefface` that stores the register-write program and the weight banks.
+> The descriptor size follows the dispatch count and not the operation count.
+> A fused graph of any depth reduces to one inference operation between an input cast and an output cast.
+> A bridge cut adds one inference operation per segment.
+> Between the two files is the hardware task descriptor, a register image in seven groups that is `ZinAneTdHw_v7` on the M1.
+> The image is serialized sparsely as 44-byte records whose buffer bases are relocation slots that are resolved at load.
 
 ## Two layers
 
@@ -21,21 +22,22 @@ A model passes through six on-disk and in-memory forms ([Table](#tbl:c23-forms))
 | Loaded program image | Mach-O shape, signed | `0xbeefface` | the same container, virtualized per load |
 | Firmware container | sectioned blob | `ANEH` / `ANEP` / `ANES` | the on-package load form |
 
-Table: The six on-disk and in-memory forms a model passes through, each with its format, identifying tag, and role. {#tbl:c23-forms}
+Table: The six on-disk and in-memory forms of a model, with the format, identifying tag, and role of each. {#tbl:c23-forms}
 
-The compiler produces a dispatch descriptor and a hardware container for one network, cached together.
-The dispatch descriptor is above the operation level of the intermediate language: it gives the operation chain as a parametric program structure, with each operation reduced to an argument frame and a kernel attribute blob.
-The hardware container is below that level: it stores the register-write stream, weight coefficients laid out for the streaming datapath, and typed input and output layout, all in a Mach-O-shaped file with the magic `0xbeefface`.
-The hardware container and the loaded program image share one byte format: the loaded copy is the on-disk container after the address relocations are resolved.
+For one network, the compiler produces a dispatch descriptor and a hardware container that are cached together.
+The dispatch descriptor is above the operation level of the intermediate language and gives the operation chain as a parametric program structure, in which each operation is reduced to an argument frame and a kernel attribute blob.
+The hardware container is below that level.
+This container is a Mach-O-shaped file with the magic `0xbeefface` that stores the register-write stream, the weight coefficients laid out for the streaming datapath, and the typed input and output layout.
+The loaded program image has the byte format of the hardware container and is the on-disk container after the address relocations are resolved.
 
-The [figure](#fig:c23-stack) shows the layering, with the dispatch descriptor over the hardware container over the task-descriptor register groups that drive the DMA engines and the multiply array.
+The [figure](#fig:c23-stack) shows the dispatch descriptor above the hardware container, which contains the task-descriptor register groups that control the DMA engines and the multiply array.
 
 ```mermaid
 %% caption: The program format, with the dispatch descriptor over the hardware container over the task-descriptor register groups that control the DMA engines and the multiply array. {#fig:c23-stack}
 flowchart TB
   E5["Dispatch descriptor, FlatBuffer, format_version 4"] --> HWX
   subgraph HWX["Hardware container, Mach-O shape, magic 0xbeefface"]
-    TD["Hardware task descriptor, ZinAneTdHw_v10, seven register groups"]
+    TD["Hardware task descriptor, ZinAneTdHw_v7, seven register groups"]
   end
   TD --> DMA["Tile-DMA and kernel-DMA engines, relocation-slot bases"]
   TD --> MUL["Multiply-accumulate array, op-mode and dimension registers"]
@@ -44,7 +46,7 @@ flowchart TB
 ## Dispatch descriptor
 
 The dispatch descriptor is a FlatBuffer whose root table has four fields.
-The serializer method set yields the root layout, validated byte for byte against a real descriptor ([Table](#tbl:c23-root)).
+The root layout was obtained from the serializer method set and validated byte for byte against a real descriptor ([Table](#tbl:c23-root)).
 
 | Field | Voffset | Contents | Type |
 | --- | --- | --- | --- |
@@ -55,8 +57,9 @@ The serializer method set yields the root layout, validated byte for byte agains
 
 Table: The four fields of the dispatch-descriptor root table, with their vtable offsets, contents, and types. {#tbl:c23-root}
 
-The operation set the descriptor can contain is fixed.
-The serializer instantiates one attribute-serialization template per operation kind, and the twelve instantiations enumerate the complete set that [listing](#lst:c23-schema) recovers as the root table and the operation-type enumeration.
+The set of operations that the descriptor can contain is fixed.
+The serializer instantiates one attribute-serialization template per operation kind, which gives twelve instantiations that enumerate the complete set.
+[Listing](#lst:c23-schema) gives the recovered root table and operation-type enumeration.
 
 ```fbs
 // E5Program root table, recovered from the E5Serializer symbol family
@@ -77,9 +80,10 @@ enum OpType : ubyte {
 
 Listing: The recovered FlatBuffer schema for the dispatch-descriptor root table and the twelve-member operation-type enumeration. {#lst:c23-schema}
 
-The schema was recovered from the serializer symbol family rather than from embedded reflection, since the runtime strips the binary schema and the schema source.
-The deciding evidence is the `E5Serializer` method set, one serializer method per schema table, with the attribute-serialization template instantiated once per operation kind, so the table list and the operation-type enumeration fall straight out of the symbols.
-[Table](#tbl:c23-serializers) pairs each demangled serializer method with the schema table or operation-type union it proves.
+The schema was recovered from the serializer symbol family and not from embedded reflection, since the runtime strips the binary schema and the schema source.
+The `E5Serializer` method set has one serializer method per schema table and one instantiation of the attribute-serialization template per operation kind.
+Thus, the symbols give the table list and the operation-type enumeration directly.
+[Table](#tbl:c23-serializers) pairs each demangled serializer method with the schema table or operation-type union that it proves.
 
 | Demangled serializer method | Schema element it proves |
 | --- | --- |
@@ -93,9 +97,10 @@ The deciding evidence is the `E5Serializer` method set, one serializer method pe
 | `SerializeBuildInfo` | `table BuildInfo` |
 | `SerializeOpAttrs<CastOpT>` and 11 more | `union OpAttrs` and `enum OpType` |
 
-Table: The dispatch-descriptor serializer methods, each proving one schema table or the operation-type union. {#tbl:c23-serializers}
+Table: The dispatch-descriptor serializer methods and the schema table or operation-type union that each proves. {#tbl:c23-serializers}
 
-The tensor and surface descriptor each have a fixed field list, lifted verbatim from one runtime type-encoding string and reproduced in [listing](#lst:c23-tensordesc).
+The tensor descriptor and the surface descriptor each have a fixed field list.
+[Listing](#lst:c23-tensordesc) reproduces this list, which was taken verbatim from one runtime type-encoding string.
 
 ```c
 /* TensorDescriptor, the per-operand layout record, from the runtime type encoding.
@@ -112,21 +117,24 @@ struct TensorDescriptor {
 
 Listing: The tensor and surface descriptor field list, recovered verbatim from a runtime type-encoding string. {#lst:c23-tensordesc}
 
-The canonical program shape is a fused compute operation bracketed by input and output format casts.
-A network that fuses to one engine dispatch decodes as `Op0_Cast` then `Op1_AneInference` then `Op2_Cast`.
-The cast operations convert the host half-precision layout to the engine-internal interleaved layout on input and back on output; the single inference operation is the entire fused graph.
+The canonical program shape is a fused compute operation between an input format cast and an output format cast.
+A network that fuses to one engine dispatch decodes as `Op0_Cast` followed by `Op1_AneInference` and `Op2_Cast`.
+The input cast converts the host half-precision layout to the engine-internal interleaved layout, and the output cast converts it back.
+The single inference operation is the entire fused graph.
 
-Each operation has two sections: an argument frame that names the operand binding and the per-axis tensor layout, and an attribute blob that sets the kernel parameters.
-The attribute blob is a nested FlatBuffer sub-descriptor, not expanded microcode: its byte diversity is 0.19, the low value of a structured and sparse record, and the descriptor size does not change with the compute shape.
-A contraction over an inner dimension of 64 and one over an inner dimension of 256 both produce the same descriptor size, so the compute shape is a parameter the descriptor records.
+Each operation has an argument frame, which names the operand binding and the per-axis tensor layout, and an attribute blob, which sets the kernel parameters.
+The attribute blob is a nested FlatBuffer sub-descriptor and not expanded microcode.
+The byte diversity of the blob is low at 0.19, as for a structured and sparse record.
+The descriptor size also does not change with the compute shape, since a contraction over an inner dimension of 64 and one over an inner dimension of 256 produce the same descriptor size.
+Thus, the compute shape is a parameter that the descriptor records.
 
-Two properties follow from this structure.
-The descriptor is depth-invariant: a one-operation graph and a six-operation fused graph both reduce to a single inference operation of the same size.
-It tracks the dispatch count: a bridge operation that cuts the graph into three segments produces three inference operations and a larger descriptor.
+A one-operation graph and a six-operation fused graph both reduce to a single inference operation of the same size, so the descriptor is depth-invariant.
+The descriptor size instead follows the dispatch count, since a bridge operation that cuts the graph into three segments produces three inference operations and a larger descriptor.
 
 ## Hardware task descriptor
 
-The hardware task descriptor is the register-level program the engine runs: each group below is a block of register writes that configures one engine unit.
+The hardware task descriptor is the register-level program that the engine runs.
+Each group in the table below is a block of register writes that configures one engine unit.
 
 | Group | Struct base | Registers | Register base | Contents |
 | --- | --- | --- | --- | --- |
@@ -140,22 +148,35 @@ The hardware task descriptor is the register-level program the engine runs: each
 
 Table: The seven register groups of the hardware task descriptor, each with its struct base offset, register count, addressable aperture base, and contents. {#tbl:c23-td-groups}
 
-Between the parametric attribute blob and the register-write records the engine executes is the hardware task descriptor.
-On the M1 generation it is the versioned descriptor `ZinAneTdHw_v10`, a flat register image the compiler fills field by field and then serializes into address and value pairs, partitioned into the seven groups [Table](#tbl:c23-td-groups) lists.
-The version family is per generation: the same descriptor is instantiated under a different version number for each silicon family, and the byte offsets, register addresses, and field widths move between versions.
+The hardware task descriptor is between the parametric attribute blob and the register-write records that the engine executes.
+For the M1 generation, it is the versioned descriptor `ZinAneTdHw_v7`, a flat register image that the compiler fills field by field and then serializes into address and value pairs.
+This image is partitioned into the seven groups of [Table](#tbl:c23-td-groups).
+The descriptor is instantiated under a different version number for each silicon family.
+The byte offsets, register addresses, and field widths change between versions.
 
-The dimension fields show the hardware encoding behind the per-axis size limits.
-Spatial dimensions are 15-bit and channel dimensions are 17-bit, read from the register getters and confirmed against the vendor's own field symbols, as [listing](#lst:c23-td-fields) gives with each field's descriptor offset and bit mask.
+The version number is the internal architecture value of the compiler and not the H-number of the chip (decompile-derived).
+The compiler reads the subtype from `ZinTdCodegenParams[0x38]`, maps it through `archTable` to the architecture value, and serializes with `FillTextSection<arch>`.
+The container header stores the subtype as its `cpusubtype`.
+For the H13, subtype 4 maps to architecture 7, consistent with a live capture of an M1 compile in which `FillTextSection<7u>` runs (measured).
+Chapter 35 gives the table for the other chips.
+
+The dimension fields in the listing above are the H13 version-7 values, confirmed against the version-7 setters.
+The register-group table and the relocation map of this section instead carry the architecture-10 descriptor addresses, recorded under the label v10 and reproduced unchanged.
+Architecture 10 belongs to subtype 8 and not to the H13, so those addresses are not the H13 version-7 layout; the manual's version-10 figures are a uniform eight-byte skew of the v10.205.4 architecture-10 descriptor.
+
+The dimension fields give the hardware encoding behind the per-axis size limits.
+Spatial dimensions are 15-bit and channel dimensions are 17-bit, as read from the register getters and confirmed against the vendor's field symbols.
+[Listing](#lst:c23-td-fields) gives each field with its descriptor offset and bit mask.
 
 ```c
-/* ZinAneTdHw_v10 dimension and DMA fields, offsets on the descriptor base.
-   Field names and widths confirmed against the vendor TD symbol table. */
-Win        @0x0f4  mask 0x07fff   /* input width,  15-bit */
-Hin        @0x0f6  mask 0x07fff   /* input height, 15-bit */
-Cin        @0x100  mask 0x1ffff   /* input channels,  17-bit (up to 131071) */
-Cout       @0x104  mask 0x1ffff   /* output channels, 17-bit */
-OCGSize    @0x118  mask 0x07      /* output-channel-group size, 3-bit */
-numGroups  @0x11c  mask 0x1fff    /* conv groups, 13-bit */
+/* ZinAneTdHw_v7 dimension fields, struct offsets on the descriptor base.
+   Offsets, names and widths confirmed against the v7 setter disassembly. */
+Win        @0x1d4 bits[0:14]   mask 0x07fff   /* input width,  15-bit, reg 0x0  */
+Hin        @0x1d4 bits[16:30]  mask 0x07fff   /* input height, 15-bit, reg 0x0  */
+Cin        @0x1e0             mask 0x1ffff   /* input channels,  17-bit, reg 0xc  */
+Cout       @0x1e4             mask 0x1ffff   /* output channels, 17-bit, reg 0x10 */
+OCGSize    @0x1f0 bits[10:12]  mask 0x07      /* output-channel-group, 3-bit, reg 0x1c */
+numGroups  @0x1f8             mask 0x1fff    /* conv groups, 13-bit, reg 0x24 */
 
 /* The four DMA engines. Base addresses are relocation slots, resolved
    at load; strides and formats are written in-image. */
@@ -168,8 +189,8 @@ KernelDMASrc       group G0 @0x2c     /* weight banks, up to 16 sub-buffers */
 Listing: The dimension and direct-memory-access fields of the hardware task descriptor, with their descriptor offsets and bit masks. {#lst:c23-td-fields}
 
 The compiler does not write buffer base addresses into the image at compile time.
-It leaves each as a named relocation slot keyed by a register address, and the loader patches the device address in.
-The full v10 address-register relocation table is the input tile, second operand, output tile, and four kernel coefficient streams, which [Table](#tbl:c23-reloc) maps slot by slot.
+Each base address is left as a named relocation slot, keyed by a register address, into which the loader patches the device address.
+The full v10 address-register relocation table covers the input tile, the second operand, the output tile, and four kernel coefficient streams ([Table](#tbl:c23-reloc)).
 
 | Relocation register | Slot |
 | --- | --- |
@@ -181,32 +202,37 @@ The full v10 address-register relocation table is the input tile, second operand
 | `0x155c` | kernel palette-lookup stream |
 | `0x1560` | kernel activation-lookup stream |
 
-Table: The v10 relocation-register map, the address slots left symbolic at compile time and patched to device addresses at load. {#tbl:c23-reloc}
+Table: The v10 relocation-register map of the address slots that are left symbolic at compile time and patched to device addresses at load. {#tbl:c23-reloc}
 
-The four weight sub-streams, bias, post-scale, palette lookup, and activation lookup, each get their own relocation slot, so a convolution with a folded batch normalization lowers to four independent weight streams.
-Each direct-memory-access stride is a 26-bit signed field located at bit 6 of its register word, range-checked against a per-chip bound table.
-A tensor's element strides become these register words: a row stride, channel stride, depth stride, and group stride per engine.
+The four weight sub-streams (bias, post-scale, palette lookup, and activation lookup) each have a relocation slot.
+Thus, a convolution with a folded batch normalization lowers to four independent weight streams.
+Each direct-memory-access stride is a 26-bit signed field at bit 6 of its register word and is range-checked against a per-chip bound table.
+The element strides of a tensor become these register words, with a row stride, a channel stride, a depth stride, and a group stride per engine.
 
 The loader patches more than buffer bases.
-Each relocation is a custom bar that writes a resolved value, a device address, an on-chip-memory data-set identifier, or a buffer offset, into an exact descriptor bit-field named by its register, bit offset, and bit width.
-Runtime-variable shapes and strides bind separately as live-in parameters, each tied to a named procedure input and range-checked against a start, stop, and step, so one compiled program serves a range of input shapes without recompiling.
+Each relocation is a custom bar that writes a resolved value into an exact descriptor bit-field named by its register, bit offset, and bit width.
+The resolved value is a device address, an on-chip-memory data-set identifier, or a buffer offset.
+Runtime-variable shapes and strides are bound separately as live-in parameters.
+Each live-in parameter is tied to a named procedure input and range-checked against a start, stop, and step, so one compiled program serves a range of input shapes without recompiling.
 
-The descriptor layout is versioned per silicon generation: the M1 builds the v10 image, and other generations build a different version under the same family of accessors, with the dimension block, relocation-register addresses, and field widths all moving between versions.
-The M1 v10 image omits the compute-cache direct-memory-access engine entirely: every setter for the on-chip atomic, counter, and wait-event primitives asserts that it is unsupported on this architecture.
-This is the silicon-level reason a resident in-place state buffer cannot be expressed on the M1 and falls back to a shared buffer.
+The descriptor layout is versioned per silicon generation, so the M1 builds the v7 image and other generations build a different version under the same family of accessors.
+The dimension block, the relocation-register addresses, and the field widths all change between versions.
+The M1 image omits the compute-cache direct-memory-access engine entirely, as every setter for the on-chip atomic, counter, and wait-event primitives asserts that it is unsupported on this architecture.
+This omission is the silicon-level reason that a resident in-place state buffer cannot be expressed on the M1, where a shared buffer is used instead.
 Any tool that reads task-descriptor bytes must dispatch on the version number.
 
-The serializer emits the image sparsely: a register reaches the stream only when its value differs from the architectural default, which is why a small contraction yields only six to eight records.
-Each surviving record is a fixed 44 bytes: a count marker, the register address in one IOMMU aperture, and one or two device addresses in a second aperture that are written to the DMA base-address registers.
-The register addresses are per-load device addresses, virtualized by the IOMMU, so the same logical register resolves to different addresses across loads.
+The serializer emits the image sparsely, in that a register is written to the stream only when its value differs from the architectural default.
+Thus, a small contraction yields only six to eight records.
+Each record is a fixed 44 bytes and contains a count marker, the register address in one IOMMU aperture, and one or two device addresses in a second aperture that are written to the DMA base-address registers.
+The register addresses are per-load device addresses that the IOMMU virtualizes, so the same logical register resolves to different addresses across loads.
 
 ## A decoded program
 
 A 64-to-64 half-precision linear layer with an identity weight matrix is the smallest real program on the M1 host that includes a resolved layout sidecar.
 Its container is a Mach-O-shaped file with the magic `0xbeefface`, a pseudo-architecture marker, and the executable file type.
-The resolved frame runs `[1, 1, 1, 64]` half-precision input to `[1, 1, 1, 64]` half-precision output, all strides 128 bytes.
+The resolved frame has a `[1, 1, 1, 64]` half-precision input, a `[1, 1, 1, 64]` half-precision output, and strides of 128 bytes throughout.
 
-The container maps each external tensor and the weight bank to its own page-aligned aperture in the engine virtual address space, base `0x30000000`, decoded segment by segment in [Table](#tbl:c23-segmap).
+The container maps each external tensor and the weight bank to a separate page-aligned aperture in the engine virtual address space, which has base `0x30000000` ([Table](#tbl:c23-segmap)).
 
 | Segment | Section | Virtual address | Size | Protection | Role |
 | --- | --- | --- | --- | --- | --- |
@@ -216,13 +242,16 @@ The container maps each external tensor and the weight bank to its own page-alig
 | text | text | `0x30010000` | `0x474` | read and execute | register-write program |
 | weights | kernel | `0x30018000` | `0x2000` | read | weight coefficients |
 
-Table: The segment map of the decoded identity linear layer container, with each segment's virtual address, size, protection, and role. {#tbl:c23-segmap}
+Table: The segment map of the decoded identity linear layer container, with the virtual address, size, protection, and role of each segment. {#tbl:c23-segmap}
 
-The segment protection encodes the hardware read and write direction: read for the input and the weights, write for the output.
-Two named port descriptors form the external binding table, each a 24-byte body of `{byteSize, apertureVA, nameRef}`, binding `t0` to the input aperture and `t2` to the output aperture.
+The segment protection encodes the hardware read and write direction, with read for the input and the weights and write for the output.
+Two named port descriptors, each with a 24-byte body of `{byteSize, apertureVA, nameRef}`, form the external binding table.
+These descriptors bind `t0` to the input aperture and `t2` to the output aperture.
 
-The register-write program in the text section is 0x474 bytes: a 12-byte header then a sparse packed register image holding exactly two task-descriptor blocks, an input layout-convert and the fused matrix-multiply, matching the two operations the symbol table names.
-[Table](#tbl:c23-regprog) decodes the program record by record, each with its offset, bytes, and meaning.
+The register-write program in the text section is 0x474 bytes.
+This program has a 12-byte header followed by a sparse packed register image of exactly two task-descriptor blocks, an input layout-convert and the fused matrix-multiply.
+The two blocks match the two operations that the symbol table names.
+[Table](#tbl:c23-regprog) decodes the program record by record.
 
 | Offset | Bytes | Meaning |
 | --- | --- | --- |
@@ -235,14 +264,14 @@ The register-write program in the text section is 0x474 bytes: a 12-byte header 
 | TD-1 +0x274 | `00 02 04 ... 1e` | the 16 output-channel-group offset indices |
 | TD-1 +0x470 | `31 20 30 01` | op-config descriptor variant, terminates the program |
 
-Table: The register-write program decoded record by record, with each record's offset, bytes, and meaning. {#tbl:c23-regprog}
+Table: The register-write program decoded record by record, with the offset, bytes, and meaning of each record. {#tbl:c23-regprog}
 
-The 16-wide register runs are the binary form of the 16 output-channel-group partitions, one per weight sub-kernel.
-The kernel-common record `0x5021` set to `0x2041` is identical across both descriptor blocks and matches the firmware's own program-manager log byte for byte.
+The 16-wide register runs are the binary form of the 16 output-channel-group partitions, with one entry per weight sub-kernel.
+The kernel-common record `0x5021` set to `0x2041` is identical in both descriptor blocks and matches the program-manager log of the firmware byte for byte.
 
-A live M1 program image has the same shape in the task-descriptor stream itself.
-Its program-image text section contains three chained `ZinAneTd<7u>` records linked by a next-record pointer at offset `+0x1c` and followed to a null terminator.
-Each operation descriptor has a 32-bit opcode word, and the three operations of this program decode as the opcode words [Table](#tbl:c23-opcodes) lists.
+A live M1 program image has the same shape in the task-descriptor stream.
+Its text section contains three chained `ZinAneTd<7u>` records, which are linked by a next-record pointer at offset `+0x1c` and followed to a null terminator.
+Each operation descriptor has a 32-bit opcode word, which [Table](#tbl:c23-opcodes) lists for the three operations of this program.
 
 | Operation | Opcode word |
 | --- | --- |
@@ -252,12 +281,13 @@ Each operation descriptor has a 32-bit opcode word, and the three operations of 
 
 Table: The version-7 codegen opcode words of three operations decoded from a live M1 task-descriptor stream. {#tbl:c23-opcodes}
 
-These are the version-7 H13 codegen opcodes.
-The high half-word, `0x5042` or `0x5000`, is shared across operations, and the low 16 bits distinguish the operation.
+These opcode words are the version-7 H13 codegen opcodes.
+The operations share the high half-word, `0x5042` or `0x5000`, and are distinguished by the low 16 bits.
 The full operation identity is spread across the lookup-table and configuration words as well as the opcode word.
-The container closes with an `LC_THREAD` trailer holding the procedure and tensor names `main_ane`, `t0_ane`, and `t5_ane@output`.
+The container ends with an `LC_THREAD` trailer that contains the procedure and tensor names `main_ane`, `t0_ane`, and `t5_ane@output`.
 
-The container header is a 32-byte Mach-O-shaped block ([Table](#tbl:c23-header)), and its load-command census names the binding and configuration records the loader walks.
+The container header is a 32-byte Mach-O-shaped block ([Table](#tbl:c23-header)).
+Its load-command census names the binding and configuration records that the loader walks.
 
 | Offset | Field | Value | Meaning |
 | --- | --- | --- | --- |
@@ -269,14 +299,15 @@ The container header is a 32-byte Mach-O-shaped block ([Table](#tbl:c23-header))
 | `0x14` | sizeofcmds | `0x32d8` | load-command bytes |
 | `0x18` | flags | `0x200000` | |
 
-Table: The hardware-container header fields of the decoded identity linear layer, with each field's value and meaning. {#tbl:c23-header}
+Table: The hardware-container header fields of the decoded identity linear layer, with the value and meaning of each field. {#tbl:c23-header}
 
-The 15 load commands of this container break down as seven segment commands, two input and output port descriptors, three operation descriptors, one build-info banner, one source-note, and one symbol table.
-The two-port, three-operation-descriptor signature is the form of a single-input, single-output graph: one header descriptor that lists the aperture bases plus one descriptor per engine pass.
-The header operation descriptor has an aperture-address table that pre-resolves the segment bases to the engine virtual map, re-virtualized per load by the input-output memory-management unit.
+The 15 load commands of this container are seven segment commands, two input and output port descriptors, three operation descriptors, one build-info banner, one source-note, and one symbol table.
+Two ports and three operation descriptors are the signature of a single-input, single-output graph, which has one header descriptor that lists the aperture bases and one descriptor per engine pass.
+The header operation descriptor has an aperture-address table that pre-resolves the segment bases to the engine virtual map, which the input-output memory-management unit re-virtualizes per load.
 
-The build-info banner is the compiler invocation that produced the container, recorded verbatim.
-It names the toolchain (`zin_ane_compiler v9.509.0`, the intermediate-language component `3520.4.1`) and the target plus the live flag set, of which the relevant entries [listing](#lst:c23-buildinfo) reproduces are the target selector and the streaming and cache policy.
+The build-info banner records verbatim the compiler invocation that produced the container.
+The banner names the toolchain (`zin_ane_compiler v9.509.0` and the intermediate-language component `3520.4.1`), the target, and the live flag set.
+[Listing](#lst:c23-buildinfo) reproduces the target selector and the streaming and cache policy entries of the flag set.
 
 ```text
 -t h13g                              target H13, the M1 engine
@@ -290,10 +321,12 @@ It names the toolchain (`zin_ane_compiler v9.509.0`, the intermediate-language c
 -i  .../model.mil   -o  .../model.hwx.tmp
 ```
 
-Listing: The entries of the build-info banner, the target selector plus the streaming, cache, and fp8 policy flags. {#lst:c23-buildinfo}
+Listing: The build-info banner entries for the target selector and for the streaming, cache, and fp8 policy flags. {#lst:c23-buildinfo}
 
 The container is self-describing.
-Its symbol table lists the 24-entry element-type catalog with range encodings, half-precision as type 5, the 8-bit floating form as type 16, and 4-bit integer as type 23, alongside the per-axis stride frame for each tensor as a typed array, both reproduced in [listing](#lst:c23-typecat).
+Its symbol table lists the 24-entry element-type catalog with range encodings, in which half-precision is type 5, the 8-bit floating form is type 16, and the 4-bit integer is type 23.
+The symbol table also lists the per-axis stride frame of each tensor as a typed array.
+[Listing](#lst:c23-typecat) reproduces the catalog and the stride frame.
 
 ```c
 void:t1  int8:t2=r2;0;127  uint8:t3  int16:t4  float16:t5=r1;2;0  float:t6=r1;4;0
@@ -304,38 +337,45 @@ t0:t44=ar1;0;1; s128n: s128c: s128h: s2w:5   // batch, channel, height, width st
 Listing: The container's element-type catalog and per-axis stride frame. {#lst:c23-typecat}
 
 The container stores each weight tensor at a decoded symbol region with a fixed tiling.
-A convolution weight is in a `0xC0`-stride layout and a matrix-multiply weight in a `0x40`-stride layout, the two strides [Table](#tbl:c23-wtstride) gives, and a weight-value edit leaves the program descriptor unchanged, so weights are patchable in place.
+A convolution weight has a `0xC0`-stride layout and a matrix-multiply weight has a `0x40`-stride layout ([Table](#tbl:c23-wtstride)).
+A weight-value edit leaves the program descriptor unchanged, so weights are patchable in place.
 
 | Weight kind | Tiling stride |
 | --- | ---: |
 | Convolution weight | `0xC0` |
 | Matrix-multiply weight | `0x40` |
 
-Table: The decoded weight-region tiling stride per weight kind, the fixed layout that lets a host patch weight values without recompiling. {#tbl:c23-wtstride}
+Table: The decoded weight-region tiling stride per weight kind, a fixed layout under which a host patches weight values without recompiling. {#tbl:c23-wtstride}
 
 The weight bank has 16 sub-kernels at a 512-byte stride.
-Decoding the bytes proves the model: only 64 of the 8192 bytes are nonzero, each the half-precision value `0x3c00` equal to 1.0, laid one per partition across the 16 sub-kernels, the diagonal of a 64-by-64 identity matrix.
-The container is the complete compiled form of an identity linear layer that copies its input through the multiply-accumulate array.
+The decoded bytes prove the model, since only 64 of the 8192 bytes are nonzero and each is the half-precision value `0x3c00` that equals 1.0.
+These values are laid one per partition across the 16 sub-kernels and form the diagonal of a 64-by-64 identity matrix.
+Thus, the container is the complete compiled form of an identity linear layer that copies its input through the multiply-accumulate array.
 
 The dispatch descriptor and the container correspond to one network at a time.
-A stateful recurrent model with one input and five held states decodes as six input casts, one fused inference operation, and six output casts, with the state buffers laid at 16-kilobyte strides.
+A stateful recurrent model with one input and five held states decodes as six input casts, one fused inference operation, and six output casts, with its state buffers laid at 16-kilobyte strides.
 The whole fused graph is still a single inference operation and a single dispatch.
 
 ## On-disk container, decoded segment by segment
 
-A second M1 sample, an `h13g` container of 64 kibibytes, confirms the same format and contributes the deltas below; its segment map, `+0x1c` next-record chain, `0xC0` and `0x40` weight strides, build-info banner, and element-type catalog all match the identity-layer decode above.
-The delta that proves the format is a Mach-O variant rather than a Mach-O proper is the header magic: `0xbeefface` is little-endian bytes `CE FA EF BE` where a real 64-bit Mach-O would have `0xfeedfacf`.
-Patching those four bytes lets `otool` and `rabin2` parse the file, while the in-kernel loader accepts the engine magic directly.
+A second M1 sample, a 64-kibibyte `h13g` container, confirms the same format.
+Its segment map, `+0x1c` next-record chain, `0xC0` and `0x40` weight strides, build-info banner, and element-type catalog all match the identity-layer decode above.
+The remainder of this section gives what the second sample adds.
 
-The segment commands name `__FVMLIB`, `__TEXT`, and `__KERN_0` regions.
-The two `__FVMLIB` windows declare the input and output tensors with `fileoff` and `filesize` both zero: they have no on-disk bytes and exist only as virtual-memory declarations that the kernel maps into the address-translation aperture at submit time.
-The window sections align to `0x4000`, the 16-kibibyte page granule of the address-translation unit, while the task-descriptor and weight sections align to `0x40`, the 64-byte engine tile granule.
-A pair of window-binding load commands, each a `{u32 size, u32 pad, u64 vmaddr, char name[8]}` record, binds the symbolic names `t0_ane` and `t5_ane` to the input and output virtual addresses.
+The header magic shows that the format is a Mach-O variant and not a Mach-O proper.
+The magic `0xbeefface` is the little-endian bytes `CE FA EF BE`, where a real 64-bit Mach-O has `0xfeedfacf`.
+After these four bytes are patched, `otool` and `rabin2` parse the file, whereas the in-kernel loader accepts the engine magic directly.
+
+The segment commands name the `__FVMLIB`, `__TEXT`, and `__KERN_0` regions.
+The two `__FVMLIB` windows declare the input and output tensors with `fileoff` and `filesize` both zero.
+Thus, these windows have no on-disk bytes and exist only as virtual-memory declarations, which the kernel maps into the address-translation aperture at submit time.
+The window sections align to the `0x4000` page granule of the address-translation unit (16 kibibytes), whereas the task-descriptor and weight sections align to the `0x40` engine tile granule (64 bytes).
+Two window-binding load commands, each a `{u32 size, u32 pad, u64 vmaddr, char name[8]}` record, bind the symbolic names `t0_ane` and `t5_ane` to the input and output virtual addresses.
 
 ### Task-descriptor linked list
 
-This sample has three `ZinAneTd` records linked through the `+0x1c` next-offset field at `0x000` to `0x300` to `0x500` to terminator.
-Each descriptor header decodes into a small set of fields, among them the next-offset field that chains the list ([Table](#tbl:c23-td-header)).
+This sample has three `ZinAneTd` records linked through the `+0x1c` next-offset field, from `0x000` to `0x300` to `0x500` to the terminator.
+Each descriptor header decodes into the fields of [Table](#tbl:c23-td-header), which include the next-offset field that chains the list.
 
 | Offset | Field | Meaning |
 | --- | --- | --- |
@@ -346,42 +386,61 @@ Each descriptor header decodes into a small set of fields, among them the next-o
 | `+0x18` | DMA word | the direct-memory-access or compute descriptor word |
 | `+0x1c` | next offset | the byte offset of the next descriptor, zero at the tail |
 
-Table: The decoded header fields of a `ZinAneTd` task descriptor, with the next-offset field at `+0x1c` that chains the list. {#tbl:c23-td-header}
+Table: The decoded header fields of a `ZinAneTd` task descriptor, including the next-offset field at `+0x1c` that chains the list. {#tbl:c23-td-header}
 
-The weight bases each descriptor consumes are not in the header but in an inline array of relocations against `__KERN_0`.
-The twelve relocations on `__text` are the tile base offsets: the first weighted descriptor reads eight tiles, the third reads four, and the middle descriptor has no kernel relocation and so is a non-weighted pass such as an activation, reshape, or pool.
+The weight bases that each descriptor consumes are in an inline array of relocations against `__KERN_0` and not in the header.
+The twelve relocations on `__text` are the tile base offsets, eight for the first weighted descriptor and four for the third.
+The middle descriptor has no kernel relocation, so it is a non-weighted pass such as an activation, reshape, or pool.
 
 ### Weight tiling and the per-lane naming
 
-The `__kern_0` section stores the half-precision weight coefficients split into 64-byte-aligned tiles, one tile per engine compute lane, named in the symbol table as `K<sha256>_ne_<i>` where the index `i` selects the lane.
-The first weight in this sample, `K596A4B73…`, splits into eight tiles `_ne_0` through `_ne_7` at the `0xc0`-byte convolution stride of `3 × 64`.
-The second weight, `KE125552B…`, splits into four tiles `_ne_0` through `_ne_3` at the `0x40`-byte matrix-multiply stride, each tile a small weight padded up to the 64-byte tile granule.
-The symbol table also lists tiles `_ne_4` through `_ne_15` for that second weight, all pointing at the section end as empty sentinel tiles for the unused lanes, distinguished by a `desc` field of zero against `0x0002` on the live tiles.
-The tiling rule this sample exhibits is that a weight splits into `min(8, lanes)` tiles, each padded to a multiple of 64 bytes and laid out contiguously, with each descriptor referencing tile `i` by its 64-byte-aligned offset through a relocation.
+The `__kern_0` section stores the half-precision weight coefficients in 64-byte-aligned tiles, with one tile per engine compute lane.
+The symbol table names the tiles `K<sha256>_ne_<i>`, where the index `i` selects the lane.
+For the first weight in this sample, `K596A4B73…`, there are eight tiles `_ne_0` through `_ne_7` at the `0xc0`-byte convolution stride of `3 × 64`.
+For the second weight, `KE125552B…`, there are four tiles `_ne_0` through `_ne_3` at the `0x40`-byte matrix-multiply stride.
+Each of these tiles is a small weight padded up to the 64-byte tile granule.
+The symbol table also lists tiles `_ne_4` through `_ne_15` for the second weight, which all point at the section end as empty sentinel tiles for the unused lanes.
+The `desc` field is zero for these sentinel tiles and `0x0002` for the live tiles.
+In this sample, a weight is split into `min(8, lanes)` tiles that are each padded to a multiple of 64 bytes and laid out contiguously.
+Each descriptor references tile `i` by its 64-byte-aligned offset through a relocation.
+
+The `min(8, lanes)` rule describes this sample and is not general.
+In general, the compiler divides the output channels of a convolution over 16 banks by a balanced split.
+For `q, r = divmod(Cout, 16)`, bank `b` has `size[b]` channels, equal to `q + 1` when `b < r` and to `q` otherwise.
+The bank size is `round_up(2*size[b]*Cin*Kh*Kw, 64)` bytes.
+This rule reproduces the compiled `__kern_0` byte for byte for `Cout` from 16 to 64, including values that are not multiples of 16 (measured on the M1).
+
+The 64 hex digits of the name are the uppercase SHA-256 of a fixed descriptor of the kernel shape (measured).
+This descriptor is 237 bytes for a convolution that compiles to one kernel and 430 bytes for each partition of a split kernel.
+The name does not depend on the weight values and is not the hash of `__kern_0`.
+Chapter 37 gives the descriptor, the byte-level `__text` layout, and the perf byte.
 
 ### Stabs-style shape descriptors
 
-The input and output tensors are shaped through stabs-style type descriptors in the symbol table, the entries with symbol type `0x20`, encoded as `s<stride><axis>` byte-stride lists over the four axes `n` for batch, `c` for channel, `h` for height, and `w` for width, as [listing](#lst:c23-stabs) gives for the bound input and output.
+The shapes of the input and output tensors are given by stabs-style type descriptors, which are the symbol-table entries with symbol type `0x20`.
+Each descriptor is an `s<stride><axis>` byte-stride list over the four axes `n` for batch, `c` for channel, `h` for height, and `w` for width.
+[Listing](#lst:c23-stabs) gives the descriptors of the bound input and output.
 
 ```c
 t0_ane  (input,  vm 0x30000000):  s8192n / s1024c / s64h / s2w
 t5_ane  (output, vm 0x30004000):  s64n   / s64c   / s64h / s2w
 ```
 
-Listing: The stabs-style shape descriptors for the bound input and output tensors, encoding the per-axis byte stride. {#lst:c23-stabs}
+Listing: The stabs-style shape descriptors of the bound input and output tensors, which encode the per-axis byte stride. {#lst:c23-stabs}
 
 The input strides describe an eight-channel tensor packed channel-major into the 64-byte tile and 16-kibibyte page tiling.
 The width stride of 2 bytes is one half-precision element, the height stride of 64 bytes is one tile row, and the channel stride of 1024 bytes is sixteen height rows.
-The same symbol table enumerates the full hardware element-type catalog, the wider set decoded under the element-type enumeration section below.
+The same symbol table enumerates the full hardware element-type catalog, which is the wider set decoded in the element-type enumeration section below.
 
 ### Build manifest
 
 The build manifest matches the banner decoded above and also names the bundle `com.apple.ANECompilerFramework`.
-Three `LC_THREAD` commands store the per-engine register and thread state, the context-restore blobs the kernel pushes before it launches the descriptor chain.
+Three `LC_THREAD` commands store the per-engine register and thread state.
+These context-restore blobs are pushed by the kernel before it launches the descriptor chain.
 
 ## Element-type and operation enumerations
 
-The serialization element-type enumeration the descriptor uses for an operand is a closed set of eleven codes, which [Table](#tbl:c23-eltcodes) gives.
+The serialization element-type enumeration that the descriptor uses for an operand is a closed set of eleven codes ([Table](#tbl:c23-eltcodes)).
 
 | Code | Type | Code | Type |
 | --- | --- | --- | --- |
@@ -394,11 +453,14 @@ The serialization element-type enumeration the descriptor uses for an operand is
 
 Table: The eleven serialization element-type codes the dispatch descriptor uses for an operand. {#tbl:c23-eltcodes}
 
-The 8-bit floating forms and the palettized index types are a separate hardware element-type space, not part of this serialization enumeration: they are gated by the hardware-abstraction table and held as typed fields.
-The container's symbol-table catalog runs to 24 entries because it lists that wider hardware set.
+The 8-bit floating forms and the palettized index types are not part of this serialization enumeration.
+These types belong to a separate hardware element-type space, are gated by the hardware-abstraction table, and are held as typed fields.
+The symbol-table catalog of the container has 24 entries because it lists that wider hardware set.
 
-The single inference operation the descriptor names is a fused graph of backend operations, each one of a fixed micro-operation opcode space and one operation-class selector.
-The operation-class enumeration, the unit the descriptor calls the operation mode, has 79 members; the compute-unit entries a developer reaches appear in [Table](#tbl:c23-opclass).
+The single inference operation that the descriptor names is a fused graph of backend operations.
+Each backend operation is one of a fixed micro-operation opcode space and one operation-class selector.
+The operation-class enumeration, which the descriptor calls the operation mode, has 79 members.
+[Table](#tbl:c23-opclass) gives the compute-unit entries that are accessible to a developer.
 
 | Class | Code | Class | Code |
 | --- | --- | --- | --- |
@@ -413,8 +475,9 @@ The operation-class enumeration, the unit the descriptor calls the operation mod
 
 Table: Selected entries of the 79-member operation-class enumeration, the selector the descriptor calls the operation mode. {#tbl:c23-opclass}
 
-There is no transposed-convolution class: a transposed convolution lowers to a convolution, cross-correlation, or kernel rasterizer.
-The full 79-member set and the 126-member micro-operation opcode space are decoded in full in Appendix C.
+The enumeration has no transposed-convolution class.
+A transposed convolution instead lowers to a convolution, cross-correlation, or kernel rasterizer.
+Appendix C decodes the full 79-member set and the 126-member micro-operation opcode space.
 
 ## Submission ABI
 

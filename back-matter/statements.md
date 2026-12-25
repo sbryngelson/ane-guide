@@ -2,18 +2,22 @@
 
 ## Author
 
-Spencer Bryngelson, Georgia Institute of Technology. Correspondence: <shb@gatech.edu>.
+Spencer Bryngelson, The University of Texas at Austin.
+Correspondence: <shb@utexas.edu>.
 
 ## Data and code availability
 
-ANEForge, the open-source code artifact accompanying this guide, is at <https://github.com/comp-physics/ANEForge>, described in [arXiv:2606.17090](https://doi.org/10.48550/arXiv.2606.17090).
-Appendix E records the provenance of every substantive claim, measured or decompile-derived, and the methodology summarizes it.
+The open-source code artifact that accompanies this guide, ANEForge, is at <https://github.com/comp-physics/ANEForge> and is described in [arXiv:2606.17090](https://doi.org/10.48550/arXiv.2606.17090).
+For every substantive claim, whether measured or decompile-derived, Appendix E records the provenance.
+The methodology summarizes this record.
 
 ## Ethics and responsible disclosure
 
-The work reported here is reverse engineering conducted on the author's own Apple hardware, by static decompilation and on-device measurement, for interoperability and research.
-The guide redistributes no Apple source code or proprietary binaries; it documents facts about the hardware and its interfaces.
-The direct route it describes is undocumented, unsupported, and version-fragile, and is intended for measurement, research, and on-device work, not for shipping software, where Core ML remains the supported path.
+The work reported here is reverse engineering for interoperability and research.
+The reverse engineering was conducted on the author's own Apple hardware by static decompilation and on-device measurement.
+The guide documents facts about the hardware and its interfaces and redistributes no Apple source code or proprietary binaries.
+The direct route that the guide describes is undocumented, unsupported, and version-fragile.
+This route is intended for measurement, research, and on-device work and not for shipping software, for which Core ML remains the supported path.
 
 ## Funding
 
@@ -26,6 +30,6 @@ This is independent work and is not affiliated with, authorized by, or endorsed 
 
 ## Use of AI tools
 
-Claude Code was used in preparing this guide, for drafting and revising prose, organizing material, and copyediting.
+Claude Code was used in preparing this guide for drafting and revising prose, organizing material, and copyediting.
 The reverse engineering behind it is the author's own: the decompilation, the on-device measurements, and the claims and figures they support.
 The author reviewed the text and is responsible for its accuracy.
