@@ -475,12 +475,12 @@ The runs are listed in [table](#tbl:c37-runs).
 | generated `__text` for the same shape | reference output |
 | whole file for C = 64: container, `__text`, weights and kernel names all generated | output identical to the compile |
 | the same with `__kern_0` zeroed | output exactly 0 |
-| off-diagonal 32 -> 64: generated `__text` and packed weights in the compiled container | output within -0.00645 of the compile at index 0 |
+| off-diagonal 32 -> 64: generated `__text` and packed weights in the compiled container | output identical to the compile (both -0.00645 at index 0) |
 | the same with the weights doubled before packing | -0.01288 at index 0, ratio 2 |
 
 Table: Hardware runs of self-built and edited programs (measured). {#tbl:c37-runs}
 
-The doubled-weight runs show that the hardware reads the packed banks and not only equal to the compiled bytes.
+The doubled-weight runs show that the weight placement is correct on the hardware and is not only equal to the compiled bytes.
 
 Injection also separates the bytes that the hardware needs from those that it tolerates.
 A wrong L2 stride (0x1ec, 0x1f0 to 0x1f8) faults at execution with `execute_sync` error 11.

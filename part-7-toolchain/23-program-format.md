@@ -160,9 +160,9 @@ The container header stores the subtype as its `cpusubtype`.
 For the H13, subtype 4 maps to architecture 7, consistent with a live capture of an M1 compile in which `FillTextSection<7u>` runs (measured).
 Chapter 35 gives the table for the other chips.
 
-The dimension fields in the listing above are the H13 version-7 values, confirmed against the version-7 setters.
-The register-group table and the relocation map of this section instead carry the architecture-10 descriptor addresses, recorded under the label v10 and reproduced unchanged.
-Architecture 10 belongs to subtype 8 and not to the H13, so those addresses are not the H13 version-7 layout; the manual's version-10 figures are a uniform eight-byte skew of the v10.205.4 architecture-10 descriptor.
+The dimension fields in the listing below are the H13 version-7 values, confirmed against the version-7 setters.
+The register-group table, the direct-memory-access entries of the listing, and the relocation map instead carry addresses recorded under the label v10.
+Architecture 10 belongs to subtype 8 and not to the H13, so those addresses are not established for the H13 version-7 layout.
 
 The dimension fields give the hardware encoding behind the per-axis size limits.
 Spatial dimensions are 15-bit and channel dimensions are 17-bit, as read from the register getters and confirmed against the vendor's field symbols.

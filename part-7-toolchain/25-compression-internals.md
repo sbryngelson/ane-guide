@@ -15,7 +15,8 @@ The description starts at the high-level dequantization operation chain and ends
 The bit layouts and addresses are those of the M1/H13 with table-descriptor codegen version seven (family two, A13), unless another version or family is named.
 Chapters 23 and 35 identify the M1 task-descriptor serializer as version 7, and a decompile of v10.205.4 confirms the H13 path builds the version-7 descriptor and never the version-5 one.
 Version 5 is a separate generation's builder with no H13 role.
-This chapter uses version 7 throughout; the sparse-binary row of the capability matrix is corrected below, and the asymmetric-quantization assert is shared by the version-7 and version-ten builders rather than specific to one version.
+The sparse-binary and asymmetric-quantization rows of the capability matrix below are confirmed against the version-7 setters.
+The multi-codebook and palette-width rows were read under the version-5 label and have not been rechecked against version 7.
 
 ## Kernel-format enum and its tables
 
