@@ -115,7 +115,7 @@ The fp8 converters and the quant-unit storage are compiled into the one byte-ide
 Native execution requires both the high-N family floor and the `0x52d` capability byte, so the datapath is present yet inert below H18.
 
 [Table](#tbl:c36-fmtreg) lists the task-descriptor format-register differences between the M1 and H18 encoders.
-For the generation-5 and generation-7 descriptors that the M1 generation builds, `SetCommonInFmt` writes a two-bit field at `this+0x48` that admits only int8, uint8, and fp16.
+For the generation-5 descriptor, `SetCommonInFmt` writes a two-bit field at `this+0x48` that admits only int8, uint8, and fp16; the generation-7 descriptor that the M1 builds writes the same field at `this+0x1dc`.
 For the code `0xc`, this setter aborts with "Error: Invalid Common InFmt E4M3".
 The A17 generation builds the generation-20 descriptor, which packs all three format fields into a 32-bit word at `this+0x228` and widens each lane to three bits.
 For E4M3, `SetCommonInFmt` writes the source-one code 4 at bits 2 through 0 and `SetCommonSrc2InFmt` writes the source-two code `0x20` at bits 5 through 3.

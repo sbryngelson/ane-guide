@@ -78,13 +78,15 @@ The capability bytes are read one at a time as `hal[offset] & 1`, for example th
 We also read the structure from the live compiler object with lldb on an M1 Pro (H13, compiler `zin_ane_compiler` v10.205.4) and an M5 Pro (H17s, v10.305.1).
 [Table](#tbl:c24-hal-live) gives these measured values.
 For the fields at offsets `0x08` to `0x20`, which were read on both machines, only the value at `0x08` differs.
-Four further fields were read live on the M1 Pro (H13) at the entry to `ComputeOcgSize` in v10.205.4 and are not in the table.
-These are `0x1d8` = `0x200000` (memory budget, also the flags word of the HWX header), `0x278` = 64 (kernel alignment in bytes), `0x408` = 16, and `0x410` = 8.
+Four further fields are not in the table.
+The fields `0x278` = 64 (kernel alignment in bytes), `0x408` = 16, and `0x410` = 8 are decompile-derived, read as constructor immediates of `ZinIrHalParameters` in v10.205.4.
+The field `0x1d8` = `0x200000` (the 2 MiB memory budget, also the flags word of the HWX header) is written on a runtime path outside the constructor and rests on an M1 Pro (H13) live read alone.
 The offsets of this table are those of the live object and differ from the offsets of [Table](#tbl:c24-hal-scalars) and [Listing](#lst:c24-hal-struct).
 A static read of the H13 initializer of `ZinIrHalParameters` in v10.205.4, which is decompile-derived, gives `0x18` = 86 and `0x208` = `0x218` = `0x1ffff0`.
 The same read finds no immediate store at `0x200`, `0x1b8`, `0x1c0`, `0x1c8`, or `0x238`.
 Thus, the 256 at `0x218` and the dead global element cap at `0x18` are not confirmed for this object in v10.205.4.
-The build banner of the decoded container (chapter 23) names compiler v9.509.0, and the limits this chapter lists as scalar fields are present in `ZinIrHalParameters` in v10.205.4 at other offsets, set by the constructor.
+The build banner of the decoded container (chapter 23) names compiler v9.509.0.
+In v10.205.4 no single structure holds these limits at the offsets this chapter uses; the constructor of `ZinIrHalParameters` sets the same quantities, scattered across other offsets.
 The scalar offsets here are thus read as recorded under v9.509.0 and are not confirmed against the v10.205.4 layout.
 The region below `0x18` is a container member in the initializer, so the values read at `0x0c` to `0x14` may not be plain scalars.
 

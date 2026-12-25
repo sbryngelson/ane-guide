@@ -13,8 +13,9 @@ This chapter describes how a weight tensor becomes the compiled weight blob.
 It also describes how the compiler decides whether the compressed bytes are streamed to the engine or are first folded to a dense half-precision constant.
 The description starts at the high-level dequantization operation chain and ends at the per-output-channel-group records that the firmware re-bases into on every dispatch.
 The bit layouts and addresses are those of the M1/H13 with table-descriptor codegen version five (family two, A13), unless another version or family is named.
-Chapters 23 and 35 identify the M1 task-descriptor serializer as version 7 from a capture of the running compiler.
-The assignment of version five to the M1 in this chapter has not been rechecked against that result.
+Chapters 23 and 35 identify the M1 task-descriptor serializer as version 7 from a capture of the running compiler, and a decompile of v10.205.4 confirms the H13 path builds the version-7 descriptor and never the version-5 one.
+Version 5 is a separate generation's builder with no H13 role, so the version-five statements below describe that generation and not the M1.
+The version-7 descriptor that the M1 builds supports sparse-binary mode through a configuration bit, so the capability matrix below understates the M1 and is being re-sourced against the version-7 setters.
 
 ## Kernel-format enum and its tables
 

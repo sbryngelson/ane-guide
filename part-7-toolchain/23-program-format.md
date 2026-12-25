@@ -160,22 +160,23 @@ The container header stores the subtype as its `cpusubtype`.
 For the H13, subtype 4 maps to architecture 7, consistent with a live capture of an M1 compile in which `FillTextSection<7u>` runs (measured).
 Chapter 35 gives the table for the other chips.
 
-The struct offsets and register addresses in the group table, the listing, and the relocation map of this section were recorded under the label v10 and are reproduced unchanged.
-Architecture 10 belongs to subtype 8 and not to the H13, so these values are not established for `ZinAneTdHw_v7`.
+The dimension fields in the listing above are the H13 version-7 values, confirmed against the version-7 setters.
+The register-group table and the relocation map of this section instead carry the architecture-10 descriptor addresses, recorded under the label v10 and reproduced unchanged.
+Architecture 10 belongs to subtype 8 and not to the H13, so those addresses are not the H13 version-7 layout; the manual's version-10 figures are a uniform eight-byte skew of the v10.205.4 architecture-10 descriptor.
 
 The dimension fields give the hardware encoding behind the per-axis size limits.
 Spatial dimensions are 15-bit and channel dimensions are 17-bit, as read from the register getters and confirmed against the vendor's field symbols.
 [Listing](#lst:c23-td-fields) gives each field with its descriptor offset and bit mask.
 
 ```c
-/* ZinAneTdHw_v10 dimension and DMA fields, offsets on the descriptor base.
-   Field names and widths confirmed against the vendor TD symbol table. */
-Win        @0x0f4  mask 0x07fff   /* input width,  15-bit */
-Hin        @0x0f6  mask 0x07fff   /* input height, 15-bit */
-Cin        @0x100  mask 0x1ffff   /* input channels,  17-bit (up to 131071) */
-Cout       @0x104  mask 0x1ffff   /* output channels, 17-bit */
-OCGSize    @0x118  mask 0x07      /* output-channel-group size, 3-bit */
-numGroups  @0x11c  mask 0x1fff    /* conv groups, 13-bit */
+/* ZinAneTdHw_v7 dimension fields, struct offsets on the descriptor base.
+   Offsets, names and widths confirmed against the v7 setter disassembly. */
+Win        @0x1d4 bits[0:14]   mask 0x07fff   /* input width,  15-bit, reg 0x0  */
+Hin        @0x1d4 bits[16:30]  mask 0x07fff   /* input height, 15-bit, reg 0x0  */
+Cin        @0x1e0             mask 0x1ffff   /* input channels,  17-bit, reg 0xc  */
+Cout       @0x1e4             mask 0x1ffff   /* output channels, 17-bit, reg 0x10 */
+OCGSize    @0x1f0 bits[10:12]  mask 0x07      /* output-channel-group, 3-bit, reg 0x1c */
+numGroups  @0x1f8             mask 0x1fff    /* conv groups, 13-bit, reg 0x24 */
 
 /* The four DMA engines. Base addresses are relocation slots, resolved
    at load; strides and formats are written in-image. */
