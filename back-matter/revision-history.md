@@ -12,6 +12,7 @@ Each entry separates additions and corrections to the text from changes in the e
 
 ## v4 (December 25, 2026)
 
+- Promoted to arXiv:2606.22283 v3.
 - Added chapter 37, which builds a complete program for one convolution on the M1 family without the compiler. It gives the container layout, the 16-bank weight packing, the register program of the text section, the execution-time byte in the program header, and the kernel-name hash.
 - Added chapter 38, which covers the same program on the M5 Pro and the register programs of operations other than a convolution.
 - Corrected the task-descriptor version of the M1 in chapter 23 from `ZinAneTdHw_v10` to `ZinAneTdHw_v7`. The dimension-field listing now carries the version-7 struct offsets confirmed against the version-7 setters; the register-group table and relocation map are marked as the architecture-10 descriptor of another target, an eight-byte skew of the v10.205.4 layout.
