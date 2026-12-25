@@ -33,7 +33,6 @@ About twenty-four operations are compiler-internal, meaning that they are mapped
 
 Each operation runs within a numeric envelope in addition to its status.
 This envelope was measured from the live compiler across the five capability tiers by calling every per-architecture parameter constructor on a single M1.
-A dash in [table](#tbl:apa-numeric-limits) marks an unsupported value.
 The `older` column contains the pre-A13 legacy targets, which are below the floor of the operation-status tables and for which the compiler still has parameter tables.
 
 | Limit | older | M1, A13 | A14 | A15 | A16, M5 |

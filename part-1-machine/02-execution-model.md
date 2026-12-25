@@ -51,7 +51,7 @@ Listing: The per-call dispatch-side calls that encode and run the loaded program
 
 Chapter 6 gives the full create-bind-encode-execute sequence, including the compute operation and the input and output port binding.
 
-The compile phase produces three program representations that are lowered at successive layers ([table](#tbl:exec-forms)).
+A compiled network has three program representations, lowered at successive layers ([table](#tbl:exec-forms)).
 
 | Representation | What it is | Where it is |
 | --- | --- | --- |

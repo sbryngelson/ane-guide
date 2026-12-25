@@ -8,7 +8,7 @@
 > The firmware has no thermal logic and reads no temperature.
 > Thermal protection is off-engine in the system power manager.
 
-The engine runs at one fixed operating point and manages power through a peak-power regulator instead of a frequency sequence.
+The engine runs at one fixed clock frequency and manages power through a peak-power regulator instead of a frequency sequence.
 
 ## Boot and device tree
 
@@ -160,7 +160,7 @@ A frequency-scaling engine would show a ramp or multiple power modes as it settl
 The measured power and throughput of the engine show neither behavior.
 The single outbound power signal that the firmware emits is a normalized margin level for the host to react to and has no thermal field.
 
-The first dispatch after idle has a fixed power-up cost because the engine is in a true rails-off state between jobs.
+The first dispatch after idle has a power-up cost because the engine is in a true rails-off state between jobs.
 This cost increases from near zero for back-to-back dispatch to about $0.5$ ms once the idle gap is roughly 100 ms, after which it plateaus.
 This idle gap sets the residency window for keeping the engine warm.
 

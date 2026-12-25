@@ -14,7 +14,7 @@ The chapter also covers on-engine image preprocessing, the family that gates it,
 ## Convolution datapath
 
 A 3x3 convolution at 256 channels runs about 3.8 times faster on the engine than the same kernel on the GPU and has about 9 times the energy efficiency per result [AppleCoreML].
-The advantage widens with depth.
+The efficiency advantage widens with depth.
 For a stack of sixteen 3x3 convolutions at 256 channels, the M1 engine is about 2 times faster than the GPU and has about 14.5 times its energy efficiency.
 This stack has the largest power difference in the M1 workload set.
 For the same stack on the M5, the engine runs about 4.2 times faster at about 13 times the efficiency.

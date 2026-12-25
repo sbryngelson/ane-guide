@@ -200,7 +200,7 @@ The flush is a property of the M1 generation.
 The M2 through M4 parts between the M1 and the M5 were not measured, so the generation at which the behavior changed is unknown.
 
 The sign of a zero is discarded before a reciprocal or a reciprocal square root.
-The reciprocal and the reciprocal square root of negative zero each return positive infinity where IEEE returns negative infinity, while $\mathrm{sqrt}$ of negative zero stays positive zero per IEEE.
+The reciprocal and the reciprocal square root of negative zero each return positive infinity where IEEE returns negative infinity, while $\mathrm{sqrt}$ of negative zero returns positive zero, where IEEE returns negative zero.
 A negative zero echoes as positive zero through $x + 0$, so the engine discards the sign bit of a zero before the reciprocal path.
 
 A few activation tables collapse a large input.

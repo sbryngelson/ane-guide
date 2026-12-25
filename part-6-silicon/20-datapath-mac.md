@@ -9,7 +9,7 @@
 
 The array is a set of cores, accumulators, and lanes whose dimensions are constants in the compiler and in a per-chip hardware-abstraction table.
 The compiler supplies the array by re-basing direct-memory-access engines per tile.
-These dimensions, and the roofline that follows from them, are given in [table](#tbl:c20-geometry).
+These dimensions are given in [table](#tbl:c20-geometry), and the roofline follows from them.
 
 ## Geometry constants
 

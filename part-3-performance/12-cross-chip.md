@@ -28,7 +28,7 @@ The core count and the clock are the quantities that scale across the generation
 Table: The A-series anchor, engine architecture string, core count, and clock of each M-series chip. {#tbl:c12-family}
 
 The M1 (H13), M2 (a Pro reporting H14g), and M5 (H17s) rows are measured on physical silicon.
-The M3 and M4 rows are decompile-derived from the per-family device tables and are not individually measured.
+The base core counts of the M3 and M4 rows are decompile-derived from the per-family device tables, and their clocks are predicted; neither chip is individually measured.
 The A15/M3 generation is the one rail that remains unmeasured.
 The M2 is the measured part in the middle of the sequence.
 For this part, a seeded classifier trains to the M1 test accuracy to the digit and the four fp16 axes match the M1 bit for bit.
@@ -55,7 +55,7 @@ The texture-engine sampler operations are unlocked at the A14 and native sin and
 A network that avoids the gated operations runs on every generation, whereas a network that uses them runs from its unlock generation forward.
 No operation that the M1 can compute is missing on the M5 because the operation set of each newer engine is a superset of the previous one.
 
-Each generation adds one capability over the one before it until the additions stop ([table](#tbl:c12-caps)).
+Each later generation adds capabilities over the one before it until the additions stop ([table](#tbl:c12-caps)).
 
 | Generation | Capability added |
 | --- | --- |
@@ -98,7 +98,7 @@ The remaining route changes are at a unit in the last place and are set by tilin
 The scale of the variation is measured by training the same seeded convolutional classifier on the M1, M2, and M5.
 The test accuracies of 0.9080, 0.9080, and 0.9070, respectively, are each deterministic across repeated runs.
 The M1 and M5 accuracies differ by one test sample in a thousand, whereas the M2 accuracy equals the M1 accuracy exactly.
-Thus, the entire fp16 training drift is at the A16 generation and is not spread across the family.
+Thus, the entire fp16 training drift is at the A17 generation and is not spread across the family.
 The M1 and the M2 are numerically identical and the gap appears only at the M5.
 This real and negligible gap is the drift of sub-unit-in-the-last-place fp16 differences that compound over a few hundred training steps.
 All ten cross-silicon predictions extracted from the device tables were confirmed on the M5.
