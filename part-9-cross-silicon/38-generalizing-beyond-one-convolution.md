@@ -93,7 +93,7 @@ The fields of `SocParamsData` are not named.
 
 [Listing](#lst:c38-chain) gives the call chain of the H17s serializer in v10.305.1.
 
-```
+```text
 FillTextSection<19u>                                   0x18962b670
   DumpSegment<19u>                                     0x18962b754
     DumpSegmentHeader<19u, ZinAneSegmentHeader_V2>     0x18962bf48
@@ -164,7 +164,7 @@ We read one HWX that v10.305.1 compiled on the M5 Pro for a 3 x 3 convolution wi
 The file has cpusubtype 9 in its header and a 480-byte `__text`.
 The words follow the order of the H13 program ([listing](#lst:c38-h17text)).
 
-```
+```text
 0x000..0x038  segment header (ZinAneSegmentHeader_V2); perf estimate at 0x014
 0x03c..0x080  per-channel table led by a run of 0x21 (0x81 on H13)
 0x084..0x0bc  bank offsets, k * 0x1200 for k = 1..15
@@ -197,7 +197,7 @@ In these formulas, `bs` is the bank stride of [listing](#lst:c38-bs).
 
 Table: Measured `__text` offsets of the fields that H13 and H17s programs share for the square 3 x 3 convolution. {#tbl:c38-fields}
 
-```
+```text
 bs = round_up(Cin*Cout*KA*2/16, 64)
 ```
 
@@ -229,7 +229,7 @@ The serializer of architecture value 8 was disassembled in full and has both par
 No HWX of this architecture value was examined, so every statement of this section is decompile-derived.
 [Listing](#lst:c38-arch8) gives the call tree.
 
-```
+```text
 FillTextSection<8u>
   DumpSegment<8u>(instruction_list, ...)
     DumpSegmentHeader<8u, ZinAneSegmentHeader_V2>(..., ZinIrCodegenTDPartitionStats, ...)
@@ -279,7 +279,7 @@ Such a fixed command list is consistent with the H13 generator of chapter 37, wh
 
 Every `ZinGetRegisterProgramming<8u>` getter is a one-line field read, so the 48 getters give a dictionary from struct offset to field name ([listing](#lst:c38-td8)).
 
-```
+```text
 0x002 ldrh GetTaskSize
 0x1ec ldr  GetWin
 0x1ee ldrh GetHin
@@ -328,7 +328,7 @@ The field read by `GetCommonTaskType` selects the operation within the one descr
 
 The decode that chapter 37 applies to a convolution covers the other operations that the ANE runs.
 ANECompiler defines 51 `ANEC*LayerDesc` operations.
-ANEForge exposes 111 native operations on H13, in 68 families keyed by kernel and status.
+The ANEForge runtime [ANEForge2026] exposes 111 native operations on H13, in 68 families keyed by kernel and status.
 [Table](#tbl:c38-catalog) names 50 descriptors by group.
 
 | Group | `ANEC*LayerDesc` names |

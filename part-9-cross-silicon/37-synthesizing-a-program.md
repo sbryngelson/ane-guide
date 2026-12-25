@@ -62,7 +62,7 @@ The command contains no data that the hardware uses, and a program with rewritte
 
 For the worked family, the tensor address space is laid out as in [listing](#lst:c37-addr), and the load-command fields follow from these addresses ([listing](#lst:c37-fields)).
 
-```
+```text
 nstride = 1024*C                 N-stride: a 16-wide fp16 row padded from 32 to 64 B, 16 rows, C channels
 t0      = 0x30000000             input tensor
 t1      = t0 + 1024*C            output tensor
@@ -73,7 +73,7 @@ bank[i] = wbase + i*bs(C)        16 banks, bs(C) = round_up(C*C*9*2/16, 64)
 
 Listing: The tensor address space for a 3 x 3 convolution with Cin = Cout = C on a 16 x 16 input (measured). {#lst:c37-addr}
 
-```
+```text
 cmd01 @0x20,0x70 = 1024*C                          input segment vm and file size
 cmd02 @0x18,0x68 = t1 ; @0x20,0x70 = 1024*C        output segment address and size
 cmd03 @0x18,0x68 = kern ; @0xb8 = kern + 0x280     __TEXT segment address; address of __const
@@ -106,7 +106,7 @@ The compiler rearranges the fp16 convolution weights `[Cout, Cin, Kh, Kw]` into 
 The rearrangement is a permutation in which no value changes and padding bytes are 0.
 For Cin = Cout = C and a 3 x 3 kernel, the byte offset of weight `(co, ci, ky, kx)` is given in [listing](#lst:c37-pack).
 
-```
+```text
 G     = C / 16                          output channels per bank
 bankE = round_up(C*C*9*2/16, 64) / 2    bank stride in fp16 elements, bs(C)/2
 bank  = co // G                         which of the 16 banks
@@ -125,7 +125,7 @@ For C = 64, the bank stride is 0x1200 bytes and the section is 73,728 bytes.
 
 For any Cin and any Cout, the 16 banks partition the output channels by a balanced split ([listing](#lst:c37-offdiag)).
 
-```
+```text
 q, r       = divmod(Cout, 16)
 size[b]    = q + 1 if b < r else q              channels in bank b, assigned in order
 bstride[b] = round_up(2*size[b]*Cin*KA, 64)/2   bank stride in fp16 words, KA = Kh*Kw
@@ -148,7 +148,7 @@ For Cout = 24 and Cout = 40, we set every `(co, ci, ky, kx)` to a distinct fp16 
 
 The location of the packing in the compiler is decompile-derived.
 For uncompressed fp16, a serializer factory builds a `ZinIrWeightView<half, ZinIrOutputStreamBasic<half>>`, whose 11-level write loop maps each source element to a destination coordinate that is affine in the loop counters.
-The factor 2 in the bank stride is fixed at fp16, since ANEForge refuses int8, uint8, bf16 and fp32 convolution weights.
+The factor 2 in the bank stride is fixed at fp16, since the ANEForge runtime [ANEForge2026] refuses int8, uint8, bf16 and fp32 convolution weights.
 
 ## Register program
 
@@ -286,7 +286,7 @@ A program whose byte differs from the compiled value runs and gives the same out
 
 The definition in [listing](#lst:c37-perfdef) is decompile-derived.
 
-```
+```text
 byte = min(0xffff, trunc(X)),   X = layer[0x1e0] = 1000 * CalculatePerformance(layer)
 ```
 
@@ -299,7 +299,7 @@ The same byte is stored at command 7 offset 0x880 of the container.
 
 For a convolution, the run time of the model is the maximum of three times in milliseconds ([listing](#lst:c37-perfmodel)).
 
-```
+```text
 X        = 1000 * runTime
 runTime  = max(coreTime, l2Time, dramTime)
 coreTime = coreCycles / f_core * 1000,   coreCycles = max(macCyclesPerWU * numWU, postCycles)
@@ -325,7 +325,7 @@ Table: The perf-model estimate `X` read in the compiler and the stored byte, for
 
 For a square 3 x 3 convolution with Cin = Cout, the cycle terms of [listing](#lst:c37-perfterms) were confirmed with the live values.
 
-```
+```text
 macCyclesPerWU = ceil(Cin/32) * Cin * KA + 1        C16 145, C32 289, C40 721, C48 865, C64 1153
 coreCycles     = macCyclesPerWU * numWU             C64 at 32 x 32: 1153 * 8 = 9224
 L2wback        = Cin * numWU                        C64 512, C40 600, C32 at 64 x 64 1024
