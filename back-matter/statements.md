@@ -2,8 +2,8 @@
 
 ## Author
 
-Spencer Bryngelson, Georgia Institute of Technology.
-Correspondence: <shb@gatech.edu>.
+Spencer Bryngelson, The University of Texas at Austin.
+Correspondence: <shb@utexas.edu>.
 
 ## Data and code availability
 
