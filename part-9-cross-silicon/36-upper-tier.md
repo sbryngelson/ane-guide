@@ -276,6 +276,7 @@ For the M1, all three gates fail, so the M1 is single-die.
 The single-die M1 silicon uses only the on-die ordering bits that this machinery shares.
 These bits are the layer-two barrier, the event masks, and the remote-dependency bookkeeping, and none of them is the cross-die reduction.
 For the M1 generation-10 descriptor, the layer-two barrier sets bit 23 of `TD+0x134` and the forward barrier sets bit 30.
+Chapter 35 identifies the M1 descriptor as generation 7 and assigns generation 10 to cpusubtype 8, so the assignment of these bits to the M1 has not been rechecked against that result.
 The event setter writes a 26-bit signal mask into `TD+0x10` and a 26-bit wait mask into `TD+0x18`.
 A direct-memory-backed event is rejected with "DRAM Events not supported for architecture".
 The distributed unit is the tasklet, which is the multi-die variant of the descriptor instruction.
