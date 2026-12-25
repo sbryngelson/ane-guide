@@ -68,6 +68,8 @@
 - [34. Cross-silicon targets](part-9-cross-silicon/34-the-28-targets.md)
 - [35. Per-family code generation](part-9-cross-silicon/35-per-family-codegen.md)
 - [36. Predicted upper tier](part-9-cross-silicon/36-upper-tier.md)
+- [37. Synthesizing a program](part-9-cross-silicon/37-synthesizing-a-program.md)
+- [38. Generalizing beyond one convolution](part-9-cross-silicon/38-generalizing-beyond-one-convolution.md)
 
 ## Back matter
 
