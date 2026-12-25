@@ -12,10 +12,10 @@ Chapter 7 stated which compressed weight forms the engine receives and which of 
 This chapter describes how a weight tensor becomes the compiled weight blob.
 It also describes how the compiler decides whether the compressed bytes are streamed to the engine or are first folded to a dense half-precision constant.
 The description starts at the high-level dequantization operation chain and ends at the per-output-channel-group records that the firmware re-bases into on every dispatch.
-The bit layouts and addresses are those of the M1/H13 with table-descriptor codegen version five (family two, A13), unless another version or family is named.
-Chapters 23 and 35 identify the M1 task-descriptor serializer as version 7 from a capture of the running compiler, and a decompile of v10.205.4 confirms the H13 path builds the version-7 descriptor and never the version-5 one.
-Version 5 is a separate generation's builder with no H13 role, so the version-five statements below describe that generation and not the M1.
-The version-7 descriptor that the M1 builds supports sparse-binary mode through a configuration bit, so the capability matrix below understates the M1 and is being re-sourced against the version-7 setters.
+The bit layouts and addresses are those of the M1/H13 with table-descriptor codegen version seven (family two, A13), unless another version or family is named.
+Chapters 23 and 35 identify the M1 task-descriptor serializer as version 7, and a decompile of v10.205.4 confirms the H13 path builds the version-7 descriptor and never the version-5 one.
+Version 5 is a separate generation's builder with no H13 role.
+This chapter uses version 7 throughout; the sparse-binary row of the capability matrix is corrected below, and the asymmetric-quantization assert is shared by the version-7 and version-ten builders rather than specific to one version.
 
 ## Kernel-format enum and its tables
 
@@ -83,7 +83,7 @@ where $q$ is the quantized byte, $s$ is the half-precision scale, and $z$ is the
 The encode is $q = \mathrm{round}(x / s) + z$.
 The scale is a scalar or one value per output channel.
 For the M1, the zero point is forced to zero, so the form is symmetric and reduces to $w = s\,q$.
-This is because the asymmetric setter hard-asserts on the version-five table descriptor and the firmware invariant requires the asymmetric-quantization configuration bit to be clear.
+This is because the asymmetric setter hard-asserts on the version-seven table descriptor and the firmware invariant requires the asymmetric-quantization configuration bit to be clear.
 
 The per-output-channel scale and bias require no runtime operation because the compiler folds them into the weight coefficients at compile time.
 They are kept in the scale and bias arrays of the descriptor as per-output-channel vectors.
@@ -243,9 +243,9 @@ The effective bandwidth increases from about 29 gigabytes per second to the M1 w
 The compiled program is byte-identical between the dense and sparse bundles at 2416 bytes, so the difference is entirely in the streamed weight payload and its descriptor.
 Such a difference indicates a native stream instead of a fold or a changed program.
 
-The version-five table descriptor asserts that sparse-binary mode is not supported, but this assert is consistent with the live stream because it governs a different path.
-The assert applies to the sparse packing of the palette-index plane inside the compiled weight blob.
-This packing is reachable only through the vector-palette flag, so a non-palettized weight is never subject to the assert.
+The sparse-binary assert that earlier notes placed on the M1 belongs to the version-five builder, a separate generation, and not to the version-seven descriptor the M1 builds.
+The version-seven setter has a real body that enables sparse-binary packing through a configuration bit at descriptor offset `0x2fc`.
+That packing applies to the palette-index plane inside the compiled weight blob and is reachable only through the vector-palette flag, so a non-palettized weight never uses it.
 The streamed sparse weight is the separate mask-and-values operand described above and does not pass through that table-descriptor bit.
 
 ## fp8 datapath
@@ -266,19 +266,19 @@ The full fp8 datapath, format-register delta, E5M2-to-half fold asymmetry, and c
 The same kernel format produces different weight bytes for each table-descriptor version, so the M1 and the M5 differ at the bit level.
 [Table](#tbl:c25-version-matrix) lists the difference for each capability.
 
-| Capability | M1 version-five descriptor | Later descriptor |
+| Capability | M1 version-seven descriptor | Later descriptor |
 | --- | --- | --- |
-| sparse-binary index packing | asserts unsupported | a packed flag at descriptor offset `0x424` |
+| sparse-binary index packing | a sparse bit at descriptor offset `0x2fc` | a packed flag at descriptor offset `0x424` |
 | multi-codebook palette | asserts unsupported | implemented |
 | asymmetric quantization | asserts unsupported | implemented |
 | zero-skip detect | implemented | implemented |
 | palette enable and bit width | implemented, 4 and 8 bit | implemented, plus 3 and 6 bit |
 
-Table: Codegen capability per table-descriptor version, where the M1 version-five descriptor lacks the sparse-binary, multi-codebook, and asymmetric encoders. {#tbl:c25-version-matrix}
+Table: Codegen capability per table-descriptor version, where the M1 version-seven descriptor lacks the multi-codebook and asymmetric encoders. {#tbl:c25-version-matrix}
 
-The M1 legal kernel-format space is thus the intersection of the format enumeration and the version-five descriptor.
-This space contains dense half-precision, palettized 4-bit and 8-bit including the single-codebook vector form, symmetric int8 that is folded to half-precision, and the unity forms.
-The sparse-binary index packing, multi-codebook palette, asymmetric quantization, fp8 form, and 3-bit and 6-bit palette widths are absent from the version-five codegen.
+The M1 legal kernel-format space is thus the intersection of the format enumeration and the version-seven descriptor.
+This space contains dense half-precision, palettized 4-bit and 8-bit including the single-codebook vector form, sparse-binary index packing, symmetric int8 that is folded to half-precision, and the unity forms.
+The multi-codebook palette, asymmetric quantization, fp8 form, and 3-bit and 6-bit palette widths are absent from the version-seven codegen.
 Each absence is a missing encoder and not a runtime refusal.
 
 ## Winograd and the compressed-weight interaction

@@ -48,6 +48,8 @@ Table: The hardware-version-to-family map read from the `ANEFamilyToMLIR` data t
 This table has two collisions that the compiler must guard.
 Hardware versions 6 and 8 both resolve to family A15, so `h16` and the A16-tier parts compile with A15-family operation legality.
 Hardware versions 9 and 10 both resolve to family A17, and thus `h18` uses A17-family operation legality.
+This hardware-version key is a third numbering, distinct from the cpusubtype of the archTable below and from the descriptor generation the cpusubtype selects.
+It governs operation legality rather than serialization, so the generation-to-family identifications elsewhere in this chapter follow the archTable and not this map.
 The family enum drives only the `MinimumFamily<N>` operation legality, whereas code generation, the numeric limits, and the cost model are driven by the per-target hardware-abstraction blob.
 A suffixed target such as `h17s` thus selects a distinct `ZinIrTarget` object with its own descriptor generation, core count, and cost curves, even when other targets resolve to the same family enum value.
 The hardware-version-to-family table is read directly from binary data.
@@ -207,16 +209,16 @@ The architecture value, which is 1 for a cpusubtype above 20, selects the serial
 | cpusubtype | Architecture value | Target |
 | --- | --- | --- |
 | 0 | 5 | |
-| 1 | 5 | |
+| 1 | 5 | H11 |
 | 2 | 4 | |
-| 3 | 6 | |
+| 3 | 6 | H12 |
 | 4 | 7 | H13 (M1 Pro) |
-| 5 | 11 | |
-| 6 | 8 | |
-| 7 | 17 | |
+| 5 | 11 | H14 |
+| 6 | 8 | H15 |
+| 7 | 17 | H16 |
 | 8 | 10 | |
 | 9 | 19 | H17s (M5 Pro) |
-| 10 | 20 | |
+| 10 | 20 | H18 |
 | 11 | 24 | |
 | 12 | 31 | |
 | 13 | 1 | |
@@ -228,7 +230,7 @@ The architecture value, which is 1 for a cpusubtype above 20, selects the serial
 | 19 | 1 | |
 | 20 | 1 | |
 
-Table: The archTable from cpusubtype to architecture value, with the target named for the two rows whose cpusubtype is also measured. {#tbl:c35-archtable}
+Table: The archTable from cpusubtype to architecture value, with the H13 and H17s targets measured and the others decompile-derived from the target-string parser. {#tbl:c35-archtable}
 
 The archTable is decompile-derived, read from the compiler binary, and is byte-identical in compilers v10.205.4 and v10.305.1.
 The cpusubtype of the H13 and H17s rows is also measured, since the container headers of programs compiled on an M1 Pro and an M5 Pro have cpusubtype 4 and 9, respectively.
@@ -241,18 +243,18 @@ The same logical field is at a different byte offset in each generation, so a fi
 
 | Descriptor generation | Family | Patch-width offset |
 | --- | --- | --- |
-| 7 | A13, M1 | `desc+0x200` |
-| 8 | A13, A14 | `desc+0x224` |
-| 10 | A14 | `desc+0x12c` |
-| 11 | A14, A15 | `desc+0x21c` |
-| 17 | A15, A16 | `desc+0x23c` |
-| 19 | A17, M5 Pro (H17s, cpusubtype 9) | `desc+0x248` |
-| 20 | cpusubtype 10 | `desc+0x26c` |
+| 7 | H13 (A13, M1 Pro) | `desc+0x200` |
+| 8 | H15 (A15) | `desc+0x224` |
+| 10 | cpusubtype 8, non-h-series | `desc+0x12c` |
+| 11 | H14 (A14) | `desc+0x21c` |
+| 17 | H16 (A16) | `desc+0x23c` |
+| 19 | H17s (A17, M5 Pro, cpusubtype 9) | `desc+0x248` |
+| 20 | H18 | `desc+0x26c` |
 
 Table: The patch-width descriptor offset per task-descriptor generation. {#tbl:c35-descoffset}
 
 The M5 Pro is generation 19, so its patch width is at `desc+0x248`.
-Generation 20, which has the patch width at `desc+0x26c`, is the cpusubtype-10 target and not the M5 Pro.
+Generation 20, which has the patch width at `desc+0x26c`, is the H18 (cpusubtype-10) target and not the M5 Pro.
 Chapter 37 gives the H13 `__text` layout and chapter 38 gives the H17s program.
 The primary and secondary source direct-memory-access fields and the result direct-memory-access field also have per-generation offsets.
 
