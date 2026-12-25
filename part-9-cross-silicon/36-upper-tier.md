@@ -117,11 +117,11 @@ Native execution requires both the high-N family floor and the `0x52d` capabilit
 [Table](#tbl:c36-fmtreg) lists the task-descriptor format-register differences between the M1 and H18 encoders.
 For the generation-5 descriptor, `SetCommonInFmt` writes a two-bit field at `this+0x48` that admits only int8, uint8, and fp16; the generation-7 descriptor that the M1 builds writes the same field at `this+0x1dc`.
 For the code `0xc`, this setter aborts with "Error: Invalid Common InFmt E4M3".
-The A17 generation builds the generation-20 descriptor, which packs all three format fields into a 32-bit word at `this+0x228` and widens each lane to three bits.
+The H18 target builds the generation-20 descriptor, which packs all three format fields into a 32-bit word at `this+0x228` and widens each lane to three bits.
 For E4M3, `SetCommonInFmt` writes the source-one code 4 at bits 2 through 0 and `SetCommonSrc2InFmt` writes the source-two code `0x20` at bits 5 through 3.
 `SetCommonOutFmt` writes a distinct output slot `0x100` at bits 8 through 6.
 
-| Field | M1 generation-5 at `this+0x48` | H18 generation-20 at `this+0x228` |
+| Field | Generation 5 at `this+0x48` | H18 generation-20 at `this+0x228` |
 | --- | --- | --- |
 | source-one format | two-bit lane, int8, uint8, fp16 only | three-bit lane, plus E4M3 as 4 |
 | source-two format | folded into the two-bit space, no distinct E4M3 code | three-bit lane, E4M3 as `0x20` |

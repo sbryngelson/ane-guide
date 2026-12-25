@@ -79,7 +79,7 @@ We also read the structure from the live compiler object with lldb on an M1 Pro 
 [Table](#tbl:c24-hal-live) gives these measured values.
 For the fields at offsets `0x08` to `0x20`, which were read on both machines, only the value at `0x08` differs.
 Four further fields are not in the table.
-The fields `0x278` = 64 (kernel alignment in bytes), `0x408` = 16, and `0x410` = 8 are decompile-derived, read as constructor immediates of `ZinIrHalParameters` in v10.205.4.
+The fields `0x278` = 64 (kernel alignment in bytes), `0x408` = 16, and `0x410` = 8 are decompile-derived, read from the static initialization of `ZinIrHalParameters` in v10.205.4, and they match the values read live on the M1 Pro.
 The field `0x1d8` = `0x200000` (the 2 MiB memory budget, also the flags word of the HWX header) is written on a runtime path outside the constructor and rests on an M1 Pro (H13) live read alone.
 The offsets of this table are those of the live object and differ from the offsets of [Table](#tbl:c24-hal-scalars) and [Listing](#lst:c24-hal-struct).
 A static read of the H13 initializer of `ZinIrHalParameters` in v10.205.4, which is decompile-derived, gives `0x18` = 86 and `0x208` = `0x218` = `0x1ffff0`.
